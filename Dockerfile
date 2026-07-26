@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl git build-essential \
@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY service/ ./service/
 COPY mcp_local/ ./mcp_local/
 COPY config/ ./config/
+COPY scripts/ ./scripts/
 
 VOLUME /data
 
