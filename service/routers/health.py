@@ -27,6 +27,12 @@ async def ready(request: Request):
         checks["container_manager"] = "initialized"
         checks["docker"] = "connected" if manager.docker else "unavailable"
 
+    tokenizers = getattr(request.app.state, "tokenizers", None)
+    if tokenizers is not None:
+        # Which models are actually pre-tokenizing — otherwise the only way to
+        # tell is grepping the startup log.
+        checks["pretokenize"] = tokenizers.stats()
+
     return {"status": "ready", "checks": checks}
 
 

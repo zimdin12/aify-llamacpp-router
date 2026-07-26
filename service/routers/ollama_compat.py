@@ -65,6 +65,26 @@ def _get_manager(request: Request):
     return getattr(request.app.state, "container_manager", None)
 
 
+def _sync_stale_container_state(manager, state):
+    """Demote stale RUNNING state when the Docker container is gone or stopped."""
+    from service.containers.models import ContainerStatus
+
+    docker_client = getattr(manager, "docker", None)
+    if not docker_client or not state or not state.container_hostname:
+        return
+
+    try:
+        container = docker_client.containers.get(state.container_hostname)
+        if container.status == "running":
+            return
+    except Exception:
+        pass
+
+    state.status = ContainerStatus.STOPPED
+    state.container_id = None
+    state.container_hostname = None
+
+
 def _touch_last_request(request: Request, model_name: str):
     """Update last_request_at so the idle reaper doesn't kill active containers."""
     registry = getattr(request.app.state, "model_registry", None)
@@ -92,6 +112,8 @@ async def _ensure_model_running(request: Request, model_name: str):
 
     from service.containers.models import ContainerStatus
     state = manager.states.get(entry.container_name)
+    if state and state.status == ContainerStatus.RUNNING:
+        _sync_stale_container_state(manager, state)
     if state and state.status in (ContainerStatus.STOPPED, ContainerStatus.DEFINED, ContainerStatus.FAILED):
         logger.info(f"On-demand start for model '{model_name}' (container {entry.container_name})")
         await manager.start_container(entry.container_name)
@@ -284,6 +306,15 @@ async def embeddings_ollama(body: OllamaEmbeddingRequest, request: Request):
     _touch_last_request(request, body.model)
 
     openai_body = {"model": body.model, "input": body.prompt}
+
+    # Pre-tokenize when enabled for this model; falls back to text on any failure.
+    registry = _get_registry(request)
+    tokenizers = getattr(request.app.state, "tokenizers", None)
+    entry = registry.get_model(body.model)
+    if tokenizers and entry:
+        encoded = await tokenizers.encode(entry, [body.prompt], probe_url=target_url)
+        if encoded is not None:
+            openai_body["input"] = encoded
 
     client = get_client()
     resp = await client.post(f"{target_url}/v1/embeddings", json=openai_body)

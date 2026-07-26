@@ -29,6 +29,26 @@ def _get_manager(request: Request):
     return getattr(request.app.state, "container_manager", None)
 
 
+def _sync_stale_container_state(manager, state):
+    """Demote stale RUNNING state when the Docker container is gone or stopped."""
+    from service.containers.models import ContainerStatus
+
+    docker_client = getattr(manager, "docker", None)
+    if not docker_client or not state or not state.container_hostname:
+        return
+
+    try:
+        container = docker_client.containers.get(state.container_hostname)
+        if container.status == "running":
+            return
+    except Exception:
+        pass
+
+    state.status = ContainerStatus.STOPPED
+    state.container_id = None
+    state.container_hostname = None
+
+
 async def _ensure_model_running(request: Request, model_name: str):
     """Auto-start a model container if it's stopped (on-demand startup)."""
     registry = _get_registry(request)
@@ -42,6 +62,8 @@ async def _ensure_model_running(request: Request, model_name: str):
 
     from service.containers.models import ContainerStatus
     state = manager.states.get(entry.container_name)
+    if state and state.status == ContainerStatus.RUNNING:
+        _sync_stale_container_state(manager, state)
     if state and state.status in (ContainerStatus.STOPPED, ContainerStatus.DEFINED, ContainerStatus.FAILED):
         logger.info(f"On-demand start for model '{model_name}' (container {entry.container_name})")
         await manager.start_container(entry.container_name)
@@ -135,6 +157,39 @@ async def chat_completions(request: Request):
 
     model_name = data.get("model")
 
+    # Remap unsupported message roles: "developer" → "system"
+    # (llama.cpp Jinja templates for some models like qwen3.5 reject "developer")
+    messages = data.get("messages", [])
+    modified = False
+    for msg in messages:
+        if msg.get("role") == "developer":
+            msg["role"] = "system"
+            modified = True
+    if modified:
+        body = json.dumps(data).encode()
+        logger.debug("Remapped 'developer' role(s) to 'system' in chat request")
+
+    target_url = await _resolve_model_url(request, model_name)
+
+    # Fast path: tokenize here and hand llama.cpp token IDs, so it does not
+    # re-tokenize the whole prompt. Returns None (and we fall through) whenever
+    # the request needs the chat endpoint's server-side features.
+    registry = getattr(request.app.state, "model_registry", None)
+    tokenizers = getattr(request.app.state, "tokenizers", None)
+    entry = registry.get_model(model_name) if registry else None
+    if entry and tokenizers:
+        from service.pretokenized_chat import try_pretokenized_chat
+
+        try:
+            fast = await try_pretokenized_chat(data, target_url, entry, tokenizers)
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.warning(f"Pre-tokenized chat failed, falling back: {e}")
+            fast = None
+        if fast is not None:
+            return fast
+
     # Reconstruct request with consumed body
     scope = request.scope.copy()
 
@@ -142,7 +197,6 @@ async def chat_completions(request: Request):
         return {"type": "http.request", "body": body}
 
     proxy_request = Request(scope, receive)
-    target_url = await _resolve_model_url(request, model_name)
     return await _proxy_to_model(proxy_request, model_name, "/v1/chat/completions")
 
 
@@ -163,6 +217,61 @@ async def completions(request: Request):
     return await _proxy_to_model(proxy_request, model_name, "/v1/completions")
 
 
+@router.post("/responses")
+async def responses(request: Request):
+    body = await request.body()
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "Invalid JSON body")
+
+    model_name = data.get("model")
+
+    async def receive():
+        return {"type": "http.request", "body": body}
+
+    proxy_request = Request(request.scope.copy(), receive)
+    return await _proxy_to_model(proxy_request, model_name, "/v1/responses")
+
+
+async def _maybe_pretokenize_input(request: Request, data: dict, target_url: str) -> bool:
+    """
+    Replace `input` text with token IDs when the model has pre-tokenization
+    enabled. Returns True if `data` was modified.
+
+    llama.cpp tokenizes at ~3 MB/s, so for bulk embedding work this is the
+    dominant cost. Any failure leaves `data` untouched and the server tokenizes.
+    """
+    registry = getattr(request.app.state, "model_registry", None)
+    tokenizers = getattr(request.app.state, "tokenizers", None)
+    if not registry or not tokenizers:
+        return False
+
+    entry = registry.get_model(data.get("model"))
+    if not entry:
+        return False
+
+    value = data.get("input")
+    if value is None:
+        return False
+
+    from service.tokenization import looks_pretokenized
+
+    if looks_pretokenized(value):
+        return False  # caller already sent token IDs
+
+    texts = [value] if isinstance(value, str) else value
+    if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts):
+        return False
+
+    encoded = await tokenizers.encode(entry, texts, probe_url=target_url)
+    if encoded is None:
+        return False
+
+    data["input"] = encoded
+    return True
+
+
 @router.post("/embeddings")
 async def embeddings(request: Request):
     body = await request.body()
@@ -172,6 +281,12 @@ async def embeddings(request: Request):
         raise HTTPException(400, "Invalid JSON body")
 
     model_name = data.get("model")
+
+    # Resolve first: pre-tokenization calibrates against the live server, so the
+    # container must be up before we ask it anything.
+    target_url = await _resolve_model_url(request, model_name)
+    if await _maybe_pretokenize_input(request, data, target_url):
+        body = json.dumps(data).encode()
 
     async def receive():
         return {"type": "http.request", "body": body}

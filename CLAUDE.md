@@ -10,7 +10,10 @@ Ollama-like router managing aify-llamacpp sub-containers via Docker SDK. Port 11
 - `service/containers/manager.py` — Docker SDK container lifecycle (from aify-container base)
 - `service/routers/openai_proxy.py` — /v1/* proxied to correct sub-container by model name
 - `service/routers/ollama_compat.py` — /api/chat, /api/generate, /api/embeddings, /api/tags, /api/show
-- `service/routers/health.py` — /health, /ready (with model list), /info
+- `service/tokenization.py` — optional gigatoken pre-tokenization; loads a tokenizer per model, calibrates BOS/EOS against the live server, fails open to plain text
+- `service/pretokenized_chat.py` — chat fast path: /apply-template → gigatoken → /completion with token IDs, translated back to OpenAI chat shape
+- `scripts/verify_tokenizer_parity.py` — REQUIRED gate before enabling `"pretokenize": true` on a model
+- `service/routers/health.py` — /health, /ready (with model list + pretokenize state), /info
 - `service/routers/containers.py` — Container management API
 - `config/models/*.json` — Model catalog (shared format with aify-llamacpp)
 - `mcp/sse_server.py` — MCP SSE server with container management tools
@@ -23,6 +26,8 @@ Ollama-like router managing aify-llamacpp sub-containers via Docker SDK. Port 11
 - All sub-containers share a single Docker volume for model file caching
 - Ollama endpoints translate request/response format, proxy to OpenAI endpoints on sub-containers
 - Port 11434 = Ollama default, so OpenAI/Ollama SDKs work without changes
+- Sub-containers are recreated (not reused) when their image tag has moved, so a rebuilt aify-llamacpp image actually takes effect
+- Pre-tokenization is opt-in per model and gated on `scripts/verify_tokenizer_parity.py` — a vocab mismatch is silently wrong output, not an error
 
 ## Dependencies
 

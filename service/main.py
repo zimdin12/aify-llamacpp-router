@@ -45,6 +45,11 @@ async def lifespan(app: FastAPI):
     registry.sync_configs_to_data_volume()
     app.state.model_registry = registry
 
+    # Optional gigatoken pre-tokenization (opt-in per model via "pretokenize")
+    from service.tokenization import TokenizerRegistry
+    tokenizer_cache = str(Path(config.data_dir) / "tokenizers")
+    app.state.tokenizers = TokenizerRegistry(tokenizer_cache)
+
     # 2. Container manager — merge static service.json definitions with
     #    dynamically generated model container definitions
     container_manager = None

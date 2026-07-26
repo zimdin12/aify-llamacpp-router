@@ -160,6 +160,42 @@ Models are defined in `config/models/*.json`. The catalog is shared with aify-ll
 
 Add new models by dropping a JSON file in `config/models/` and adding the name to `MODELS`.
 
+### Pre-tokenization (optional, per model)
+
+llama.cpp re-tokenizes the entire prompt on every request, including when the prompt
+cache hits. At long context that dominates the turn. The router can tokenize with
+[gigatoken](https://github.com/marcelroed/gigatoken) instead (~245x faster, identical
+token IDs) and hand llama-server token IDs directly.
+
+Measured on a 4090, qwen3.6-35B at 55k tokens, cache-hit turn: **256ms → 145ms (-43%)**.
+
+It is **opt-in per model and must be verified first**, because a tokenizer mismatch does
+not raise — the model just produces confident nonsense:
+
+```bash
+# 1. start the model, then check its vocab against the GGUF's own
+docker exec llamacpp-router-service \
+  python scripts/verify_tokenizer_parity.py <model-name>
+
+# 2. only if it prints PASS, set "pretokenize": true in config/models/<model>.json
+```
+
+| field | meaning |
+|---|---|
+| `pretokenize` | `true` to enable (default off) |
+| `tokenizer_repo` | HF repo holding `tokenizer.json`. Defaults to `repo` with `-GGUF` stripped — set it explicitly when that is not the base repo (e.g. `mudler/*-APEX-GGUF` → `Qwen/Qwen3.6-35B-A3B`) |
+
+Notes:
+
+- Requests using `tools`, `tool_choice`, `response_format`, `n>1`, or non-text (image)
+  content automatically fall back to the normal path, preserving llama.cpp's
+  server-side tool-call parsing.
+- On first use the router probes the running model to learn which BOS/EOS tokens
+  llama.cpp adds, since that differs per model (Qwen adds none, Mistral `[1]`,
+  Gemma `[2]`). If the probes disagree it fails closed and stays on the normal path.
+- Every failure path falls back to sending text. A slower request beats a wrong one.
+- `GET /ready` reports which models are actually pre-tokenizing.
+
 ### Static Containers
 
 Beyond dynamically-generated model containers, you can define static containers in `config/service.json` (e.g., a shared embedding service, a reranker, etc.). These merge with the model containers.

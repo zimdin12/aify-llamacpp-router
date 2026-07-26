@@ -7,5 +7,11 @@
   "description": "Ministral 3B Instruct Q4_K_M — fast lightweight chat, 2.5GB VRAM",
   "type": "chat",
   "embedding_dims": null,
-  "extra_args": ["-fa", "on", "--no-mmap", "--jinja"]
+  "extra_args": [
+    "-fa",
+    "on",
+    "--no-mmap",
+    "--jinja"
+  ],
+  "pretokenize": true
 }
