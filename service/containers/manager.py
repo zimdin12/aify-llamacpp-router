@@ -73,8 +73,26 @@ class ContainerManager:
             )
             for container in containers:
                 name = container.labels.get("aify.name", "")
-                if name in self.states:
+                if name not in self.states:
+                    continue
+                # Per-container guard: one bad container must not abort the whole sweep.
+                try:
                     state = self.states[name]
+                    if name in self.definitions and self._image_is_stale(
+                        container, self.definitions[name].image
+                    ):
+                        # Adopting this would keep serving the pre-rebuild image forever.
+                        # Drop it and let the next request recreate it from the new image.
+                        logger.info(
+                            f"Image changed for {name} — discarding stale container, "
+                            f"will recreate on next request"
+                        )
+                        try:
+                            container.remove(force=True)
+                        except Exception as e:
+                            logger.warning(f"Could not remove stale container {name}: {e}")
+                        state.status = ContainerStatus.STOPPED
+                        continue
                     if container.status == "running":
                         state.status = ContainerStatus.RUNNING
                         state.container_id = container.id
@@ -87,6 +105,8 @@ class ContainerManager:
                         logger.info(f"Reconciled running container: {name}")
                     else:
                         state.status = ContainerStatus.STOPPED
+                except Exception as e:
+                    logger.warning(f"Reconcile skipped '{name}': {e}")
         except Exception as e:
             logger.warning(f"Reconciliation failed: {e}")
 
@@ -100,6 +120,26 @@ class ContainerManager:
             return target_state.internal_url if target_state else None
         state = self.states.get(name)
         return state.internal_url if state else None
+
+    def _image_is_stale(self, container, image_tag: str) -> bool:
+        """
+        True if an existing container was created from a different image than the tag
+        currently resolves to (i.e. the image was rebuilt since the container was made).
+
+        Fails safe: if the tag can't be resolved locally we return False rather than
+        destroying a working container.
+        """
+        try:
+            expected = self.docker.images.get(image_tag).id
+        except Exception:
+            return False
+
+        # Read the ID off the container's own attrs rather than container.image,
+        # which does a lookup that 404s once the old image has been pruned.
+        current = (container.attrs or {}).get("Image")
+        if not current:
+            return False
+        return current != expected
 
     async def start_container(self, name: str) -> ContainerState:
         """Start a container. Handles sharing, GPU allocation, Docker API, health checks."""
@@ -154,7 +194,14 @@ class ContainerManager:
                 container = None
                 try:
                     old = self.docker.containers.get(container_name)
-                    if old.status in ("exited", "created"):
+                    if self._image_is_stale(old, defn.image):
+                        # Reusing would silently pin the container to the old image,
+                        # so an image rebuild would never take effect.
+                        logger.info(
+                            f"Image changed for {container_name} — recreating instead of reusing"
+                        )
+                        old.remove(force=True)
+                    elif old.status in ("exited", "created"):
                         logger.info(f"Restarting existing container: {container_name}")
                         old.start()
                         container = old
