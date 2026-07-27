@@ -275,3 +275,22 @@ Per-request warm-up is not enough — something at container level (CUDA context
 GPU clocks, page cache) settles only after the first pass. **Discard the first
 run after `docker run`, and never report a surprising number without rerunning
 it in a fresh server.**
+
+### Trap: two large models co-resident silently halve throughput
+
+On Windows, loading a second large model does **not** OOM. WDDM oversubscribes GPU
+memory and pages to system RAM, so everything keeps working — just slower.
+
+Measured (4090, qwen3.6-35B at 256k ctx): **69.8 tok/s with gemma-4 also loaded vs
+153.7 tok/s with it stopped.** Both containers reported `health=healthy`, both
+answered correctly, and `nvidia-smi` read 23.7/24.5 GB as though it fit.
+
+The router starts models on demand, so one request to a second model is enough to
+land in this state. Before serving a large model:
+
+```bash
+docker stop $(docker ps -q --filter name=llamacpp-router-llm-)
+```
+
+The embedding model (~610MB) is negligible and can stay loaded. Until the router
+does eviction itself, this is manual.
