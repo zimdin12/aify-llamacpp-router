@@ -253,3 +253,25 @@ they only help when experts stream from RAM, and even granting their claimed +64
 prefill, `-ncmoe 8` would reach ~5,000 tok/s — still below the 6,082 from not
 offloading at all. **Do not offload, and do not carry those patches**, unless a
 model genuinely does not fit.
+
+### Prompt cache tuning — measured, left at defaults
+
+`--cache-reuse` (KV shifting for changed prompt middles) was tested on two
+agent-shaped workloads: appending a turn, and compaction (middle replaced by a
+summary, recent turns kept). It made **no measurable difference** — with and
+without, appending prefilled 64 of ~16,970 tokens (`cache_n=16903`), and the
+compaction case behaved identically. Left at the default (0).
+
+Plain prefix caching is already doing the work. Do not add `--cache-reuse`
+expecting agent gains without re-measuring.
+
+### Trap: the first request after a container start is unreliable
+
+Two separate "findings" in this repo's history turned out to be first-run
+artifacts that never reproduced: a ~7x speculative-decoding collapse, and a ~8x
+`--cache-reuse` regression. Both looked convincing and both evaporated on rerun.
+
+Per-request warm-up is not enough — something at container level (CUDA context,
+GPU clocks, page cache) settles only after the first pass. **Discard the first
+run after `docker run`, and never report a surprising number without rerunning
+it in a fresh server.**
