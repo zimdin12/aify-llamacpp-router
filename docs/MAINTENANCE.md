@@ -210,3 +210,46 @@ was *slower*).
 - **`qwen3-embedding-0.6b` is capped at `context_length: 512`** and *rejects* longer
   chunks with HTTP 400 rather than truncating. Raising it costs roughly 2x bulk
   throughput.
+
+---
+
+## Measured: speculative decoding and MoE offload
+
+Both tested on this box (4090, qwen3.6-35B-A3B APEX, 32k ctx, fully VRAM-resident).
+
+### ngram speculative decoding — adopted
+
+`--spec-type ngram-simple` drafts from n-grams already in the context. No draft
+model, no extra VRAM, and **output is byte-identical** (verified: greedy, same seed,
+four prompt shapes — speculation is verified against the target model's own
+distribution, so this is expected, but it was checked rather than assumed).
+
+| workload | baseline | ngram-simple |
+|---|---|---|
+| reproduce code from context | 179 tok/s | **~490-590 tok/s (~3x)** |
+| quote + explain | 180 | 163-168 (**-7%**) |
+| free-form prose | 181 | 184-189 (neutral) |
+
+It wins exactly where an agent works — reproducing and editing content already in
+context — and costs a little on explanation-heavy output. Draft length
+(`--spec-ngram-simple-size-m`, default 48) drives it: m=8 is flat, m=16 ~+62%,
+m=32 ~+129%. Longer drafts win more here because acceptance is high on copied text.
+
+One run out of six showed a ~7x collapse on the non-copying cases. It did not
+reproduce across five subsequent runs including three consecutive passes in one
+server. Cause unknown — watch for it rather than assume it is gone.
+
+### MoE offload (`-ncmoe`) — rejected
+
+| `-ncmoe` | VRAM | prefill | decode |
+|---|---|---|---|
+| 0 | 23,723 MiB | 6,082 tok/s | 185.2 tok/s |
+| 8 | 20,555 MiB | 3,045 (-50%) | 85.5 (-54%) |
+| 16 | 17,930 MiB | 2,129 (-65%) | 51.1 (-72%) |
+
+Halving throughput to free 3.2 GB is a bad trade for agent work. This also settles
+whether the MoE-prefetch fork patches (thecodacus, PR #21067) are worth carrying:
+they only help when experts stream from RAM, and even granting their claimed +64%
+prefill, `-ncmoe 8` would reach ~5,000 tok/s — still below the 6,082 from not
+offloading at all. **Do not offload, and do not carry those patches**, unless a
+model genuinely does not fit.
