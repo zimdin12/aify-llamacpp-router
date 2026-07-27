@@ -264,6 +264,13 @@ async def _maybe_pretokenize_input(request: Request, data: dict, target_url: str
     if not isinstance(texts, list) or not all(isinstance(t, str) for t in texts):
         return False
 
+    # Embeddings have no template round trip, so the threshold only skips work
+    # that could not pay for itself anyway.
+    from service.tokenization import MIN_PRETOKENIZE_CHARS
+
+    if sum(len(t) for t in texts) < MIN_PRETOKENIZE_CHARS:
+        return False
+
     encoded = await tokenizers.encode(entry, texts, probe_url=target_url)
     if encoded is None:
         return False

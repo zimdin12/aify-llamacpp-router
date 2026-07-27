@@ -7,5 +7,24 @@
   "description": "Qwen3.5-35B-A3B MoE (3B active) — best quality, 21GB VRAM, needs --reasoning-budget 0",
   "type": "chat",
   "embedding_dims": null,
-  "extra_args": ["--reasoning-budget", "0", "-fa", "on", "--no-mmap", "--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "--jinja"]
+  "extra_args": [
+    "--reasoning-budget",
+    "0",
+    "-fa",
+    "on",
+    "--no-mmap",
+    "--cache-type-k",
+    "q4_0",
+    "--cache-type-v",
+    "q4_0",
+    "--jinja",
+    "--temp",
+    "0.7",
+    "--top-p",
+    "0.8",
+    "--top-k",
+    "20",
+    "--min-p",
+    "0.0"
+  ]
 }

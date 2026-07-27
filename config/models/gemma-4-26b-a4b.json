@@ -34,6 +34,5 @@
     "--min-p",
     "0.0"
   ],
-  "tokenizer_repo": "google/gemma-4-26B-A4B-it",
-  "pretokenize": true
+  "tokenizer_repo": "google/gemma-4-26B-A4B-it"
 }

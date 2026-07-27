@@ -211,6 +211,13 @@ async def try_pretokenized_chat(data: dict, target_url: str, entry, tokenizers):
         logger.debug(f"Pre-tokenized chat skipped ({reason})")
         return None
 
+    # Below the threshold the extra /apply-template round trip costs about what
+    # the tokenization would have, so there is nothing to win.
+    from service.tokenization import MIN_PRETOKENIZE_CHARS
+
+    if sum(len(m.get("content") or "") for m in data["messages"]) < MIN_PRETOKENIZE_CHARS:
+        return None
+
     if await tokenizers.get(entry, probe_url=target_url) is None:
         return None
 

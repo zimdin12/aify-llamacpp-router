@@ -169,32 +169,44 @@ token IDs) and hand llama-server token IDs directly.
 
 Measured on a 4090, qwen3.6-35B at 55k tokens, cache-hit turn: **256ms → 145ms (-43%)**.
 
-It is **opt-in per model and must be verified first**, because a tokenizer mismatch does
-not raise — the model just produces confident nonsense:
+**Nothing to enable.** On a model's first sizeable request the router checks its
+tokenizer against that running model's own `/tokenize`, across samples covering byte
+fallback, CJK, emoji, whitespace and special tokens. It pre-tokenizes only if every
+sample matches exactly, and otherwise stays on llama.cpp's tokenizer and records why.
+
+That is deliberately not a flag: a mismatch produces fluent nonsense rather than an
+error, and a flag is something you can forget to set on a model you add later — or
+forget to clear on one whose vocab changed.
 
 ```bash
-# 1. start the model, then check its vocab against the GGUF's own
-docker exec llamacpp-router-service \
-  python scripts/verify_tokenizer_parity.py <model-name>
-
-# 2. only if it prints PASS, set "pretokenize": true in config/models/<model>.json
+curl -s localhost:11434/ready | python -m json.tool     # checks.pretokenize
 ```
 
-| field | meaning |
-|---|---|
-| `pretokenize` | `true` to enable (default off) |
-| `tokenizer_repo` | HF repo holding `tokenizer.json`. Defaults to `repo` with `-GGUF` stripped — set it explicitly when that is not the base repo (e.g. `mudler/*-APEX-GGUF` → `Qwen/Qwen3.6-35B-A3B`) |
+```json
+{"enabled": true, "min_chars": 1024,
+ "active": ["qwen3.6-35b-a3b-apex-i-compact"],
+ "not_active": {"glm-4.7-flash": "could not fetch tokenizer.json from 'unsloth/GLM-4.7-Flash' ..."}}
+```
 
-Notes:
+For detail on a model that is not active:
 
-- Requests using `tools`, `tool_choice`, `response_format`, `n>1`, or non-text (image)
-  content automatically fall back to the normal path, preserving llama.cpp's
-  server-side tool-call parsing.
-- On first use the router probes the running model to learn which BOS/EOS tokens
-  llama.cpp adds, since that differs per model (Qwen adds none, Mistral `[1]`,
-  Gemma `[2]`). If the probes disagree it fails closed and stays on the normal path.
-- Every failure path falls back to sending text. A slower request beats a wrong one.
-- `GET /ready` reports which models are actually pre-tokenizing.
+```bash
+docker exec llamacpp-router-service python scripts/verify_tokenizer_parity.py <model>
+```
+
+| setting | default | meaning |
+|---|---|---|
+| `tokenizer_repo` (model config) | `repo` minus `-GGUF` | HF repo holding `tokenizer.json`. Set it when the derivation is wrong — most community quants, e.g. `mudler/*-APEX-GGUF` → `Qwen/Qwen3.6-35B-A3B` |
+| `pretokenize: false` (model config) | — | force a model onto the normal path |
+| `PRETOKENIZE` (env) | `on` | `off` disables it stack-wide |
+| `PRETOKENIZE_MIN_CHARS` (env) | `1024` | below this the extra template round trip costs what it saves |
+
+Requests using `tools`, `tool_choice`, `response_format`, `n>1`, or non-text (image)
+content always take the normal path, preserving llama.cpp's server-side tool-call
+parsing. Every failure path falls back to sending text — a slower request beats a
+wrong one.
+
+See [docs/MAINTENANCE.md](docs/MAINTENANCE.md) for adding models and updating llama.cpp.
 
 ### Static Containers
 

@@ -2,6 +2,10 @@
 
 Ollama-like router managing aify-llamacpp sub-containers via Docker SDK. Port 11434 for Ollama drop-in compatibility.
 
+**Adding a model or updating llama.cpp? Read `docs/MAINTENANCE.md` first.** It covers
+both jobs and the traps that fail silently (image drift, special tokens, warm-cache
+benchmarking).
+
 ## Project Structure
 
 - `service/main.py` — FastAPI app, inits ModelRegistry + ContainerManager, starts model containers
@@ -27,7 +31,7 @@ Ollama-like router managing aify-llamacpp sub-containers via Docker SDK. Port 11
 - Ollama endpoints translate request/response format, proxy to OpenAI endpoints on sub-containers
 - Port 11434 = Ollama default, so OpenAI/Ollama SDKs work without changes
 - Sub-containers are recreated (not reused) when their image tag has moved, so a rebuilt aify-llamacpp image actually takes effect
-- Pre-tokenization is opt-in per model and gated on `scripts/verify_tokenizer_parity.py` — a vocab mismatch is silently wrong output, not an error
+- Pre-tokenization is on by default and gated on automatic per-model verification against the running model's own `/tokenize` — never on a flag, because a vocab mismatch is silently wrong output rather than an error, and flags get forgotten when models are added
 
 ## Dependencies
 

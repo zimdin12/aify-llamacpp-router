@@ -7,5 +7,5 @@
   "description": "Qwen3-Coder-Next 48B-A3B (3B active) — coding specialist, 33GB model, partial GPU (30/48 layers)",
   "type": "chat",
   "embedding_dims": null,
-  "extra_args": ["--reasoning-budget", "0", "-fa", "on", "--no-mmap", "--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "--jinja", "--threads", "8"]
+  "extra_args": ["--reasoning-budget", "0", "-fa", "on", "--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "--jinja", "--threads", "8"]
 }

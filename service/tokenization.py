@@ -28,6 +28,35 @@ logger = logging.getLogger(__name__)
 
 HF_TOKENIZER_URL = "https://huggingface.co/{repo}/resolve/main/tokenizer.json"
 
+# Below this many characters the fast path saves nothing: the /apply-template
+# round trip costs about as much as the tokenization avoided. Measured on a 4090
+# (gemma-4-26B): break-even lands around 1 KB, clear wins from ~3 KB up.
+MIN_PRETOKENIZE_CHARS = int(os.getenv("PRETOKENIZE_MIN_CHARS", "1024"))
+
+# Samples used BOTH to auto-verify at runtime and by
+# scripts/verify_tokenizer_parity.py. Shared deliberately: if these two ever
+# diverged, the gate would bless something the router does differently.
+# Chosen to hit where BPE implementations actually disagree — byte fallback,
+# combining marks, CJK, surrogate pairs, repeated whitespace, digit grouping,
+# and special/added tokens.
+VERIFICATION_SAMPLES = (
+    ("ascii", "Hello world, this is a test."),
+    ("prose", "The quick brown fox jumps over the lazy dog. " * 40),
+    ("code", "def foo(x: int) -> str:\n    return f'{x:>04d}'  # comment\n"),
+    ("unicode", "café, naïve, 日本語, emoji 🚀🔥, math ∑∫≠, Ω≈ç√"),
+    ("whitespace", "   leading   and  trailing   \n\n\ttabs\t\n  "),
+    ("numbers", "1234567890 3.14159e-10 0xDEADBEEF -42 1,000,000"),
+    ("chatml", "<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n"),
+    ("repetition", "a" * 5000),
+    ("mixed", "URL https://example.com/a?b=1&c=2 — em-dash, 'quotes', \"double\""),
+    ("empty", ""),
+)
+
+
+def pretokenize_globally_enabled() -> bool:
+    """Stack-wide kill switch, so the feature can be turned off without editing configs."""
+    return os.getenv("PRETOKENIZE", "on").strip().lower() not in ("0", "off", "false", "no")
+
 
 def derive_affixes(mine: List[int], theirs: List[int], max_affix: int = 2):
     """
@@ -77,22 +106,19 @@ def looks_pretokenized(value) -> bool:
 class TokenizerRegistry:
     """Lazily loads and caches one gigatoken tokenizer per model."""
 
-    # Probes for affix calibration. Deliberately non-empty and varied — an empty
-    # string cannot distinguish a prefix from a suffix.
-    CALIBRATION_PROBES = (
-        "Hello world, this is a test.",
-        "def f(x):\n    return x  # café 日本語",
-        "1234 the quick brown fox",
-    )
-
     def __init__(self, cache_dir: str = "/data/tokenizers"):
         self.cache_dir = Path(cache_dir)
         self._tokenizers: dict = {}
         self._affixes: dict = {}
-        self._failed: set = set()
+        self._failed: dict = {}  # model -> why it is not pre-tokenizing
         self._locks: dict = {}
         self._gigatoken = None
         self._checked_import = False
+
+    def _disable(self, name: str, reason: str):
+        """Record why a model is on the normal path, so /ready can report it."""
+        self._failed[name] = reason
+        logger.warning(f"Pre-tokenization disabled for '{name}': {reason}")
 
     @property
     def gigatoken(self):
@@ -169,60 +195,88 @@ class TokenizerRegistry:
         logger.info(f"Cached tokenizer.json for '{repo}' ({len(resp.content)} bytes)")
         return path
 
-    async def _calibrate(self, name: str, tokenizer, probe_url: str) -> bool:
+    async def verify(self, tokenizer, probe_url: str):
         """
-        Learn the BOS/EOS affixes llama.cpp applies, by comparing against the live
-        server on a few probes. Stores them for encode() to reproduce.
+        Check this tokenizer reproduces the GGUF's own tokenization exactly.
 
-        Fails closed: if the probes disagree, or any probe is not a clean
-        prefix/suffix wrap, pre-tokenization stays off for this model.
+        Derives the BOS/EOS affixes llama.cpp adds (it takes those from GGUF
+        metadata, while the HF tokenizer only adds what its post-processor
+        encodes — the two disagree per model), then confirms every verification
+        sample matches with those affixes applied.
+
+        This is the single source of truth for "is pre-tokenization safe for this
+        model": the router calls it before enabling, and the gate script calls it
+        to report. Returns (ok, prefix, suffix, failures).
         """
-        found = None
-        try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0)) as client:
-                for probe in self.CALIBRATION_PROBES:
-                    resp = await client.post(
-                        f"{probe_url}/tokenize",
-                        json={"content": probe, "add_special": True},
-                    )
-                    resp.raise_for_status()
-                    theirs = resp.json()["tokens"]
-                    mine = to_int_list(tokenizer.encode(probe))
+        affixes = None
+        failures = []
 
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0)) as client:
+            for label, text in VERIFICATION_SAMPLES:
+                resp = await client.post(
+                    f"{probe_url}/tokenize", json={"content": text, "add_special": True}
+                )
+                resp.raise_for_status()
+                theirs = resp.json()["tokens"]
+                mine = to_int_list(tokenizer.encode(text))
+
+                if affixes is None:
+                    # An empty sample cannot tell a prefix from a suffix; skip it
+                    # until the affixes are known from a real one.
+                    if not mine and not theirs:
+                        continue
+                    if not mine:
+                        continue
                     affixes = derive_affixes(mine, theirs)
                     if affixes is None:
-                        logger.warning(
-                            f"Tokenizer for '{name}' disagrees with the GGUF vocab "
-                            f"(probe {probe!r}) — pre-tokenization disabled"
-                        )
-                        return False
-                    if found is None:
-                        found = affixes
-                    elif found != affixes:
-                        logger.warning(
-                            f"Inconsistent special-token handling for '{name}' "
-                            f"({found} vs {affixes}) — pre-tokenization disabled"
-                        )
-                        return False
+                        failures.append((label, mine, theirs))
+                        return False, [], [], failures
+                    continue
+
+                prefix, suffix = affixes
+                if prefix + mine + suffix != theirs:
+                    failures.append((label, prefix + mine + suffix, theirs))
+
+        prefix, suffix = affixes or ([], [])
+        return not failures, prefix, suffix, failures
+
+    async def _verify_and_calibrate(self, name: str, tokenizer, probe_url: str) -> bool:
+        try:
+            ok, prefix, suffix, failures = await self.verify(tokenizer, probe_url)
         except Exception as e:
-            logger.warning(f"Could not calibrate tokenizer for '{name}': {e}")
+            self._disable(name, f"could not reach the model to verify ({e})")
             return False
 
-        prefix, suffix = found or ([], [])
+        if not ok:
+            labels = ", ".join(f[0] for f in failures)
+            self._disable(
+                name,
+                f"tokenizer does not match the GGUF vocab (differs on: {labels}). "
+                f"Set \"tokenizer_repo\" to the correct base model, or leave it off.",
+            )
+            return False
+
         self._affixes[name] = (prefix, suffix)
-        if prefix or suffix:
-            logger.info(f"Tokenizer '{name}' calibrated: prefix={prefix} suffix={suffix}")
+        detail = f" (adds prefix={prefix} suffix={suffix})" if (prefix or suffix) else ""
+        logger.info(f"Pre-tokenization verified for '{name}'{detail}")
         return True
 
     async def get(self, entry, force: bool = False, probe_url: str | None = None):
         """
-        The tokenizer for `entry`, or None if unavailable or not enabled.
+        The tokenizer for `entry`, or None to use llama.cpp's own tokenizer.
 
-        `force` loads it even when "pretokenize" is off, so the parity gate can
-        verify a model before the flag is turned on.
+        Enabled by default and gated on verification rather than on a per-model
+        flag: a model added later cannot silently lose the optimization by having
+        the flag forgotten, and cannot silently get it when its vocab disagrees.
+        Set "pretokenize": false on a model, or PRETOKENIZE=off, to opt out.
+
+        `force` ignores those opt-outs so the gate script can still report.
         """
-        if not force and not entry.catalog.get("pretokenize", False):
-            return None
+        if not force:
+            if not pretokenize_globally_enabled():
+                return None
+            if entry.catalog.get("pretokenize") is False:
+                return None
         if self.gigatoken is None:
             return None
 
@@ -242,39 +296,39 @@ class TokenizerRegistry:
 
             repo = self.tokenizer_repo(entry)
             if not repo:
-                logger.warning(f"No tokenizer repo derivable for '{name}'")
-                self._failed.add(name)
+                self._disable(name, "no tokenizer repo could be derived; set \"tokenizer_repo\"")
                 return None
 
             path = await self._tokenizer_json(repo)
             if path is None:
-                self._failed.add(name)
+                self._disable(
+                    name,
+                    f"could not fetch tokenizer.json from '{repo}'. If that is not the "
+                    f"base model, set \"tokenizer_repo\" in the model config.",
+                )
                 return None
 
             try:
                 # Use the HF-compatible wrapper, not the native encoder: llama.cpp
-                # tokenizes embedding input with add_special=true, and only the HF
-                # wrapper adds those. It matters more than it looks — Qwen3-Embedding
-                # pools on the last token, so a missing trailing EOS changes the
-                # vector outright rather than slightly.
+                # tokenizes with add_special=true, and only the HF wrapper adds those.
+                # It matters more than it looks — Qwen3-Embedding pools on the last
+                # token, so a missing trailing EOS changes the vector outright.
                 tokenizer = self.gigatoken.Tokenizer(str(path)).as_hf()
             except Exception as e:
-                logger.warning(f"Could not load tokenizer for '{name}' from {repo}: {e}")
-                self._failed.add(name)
+                self._disable(name, f"tokenizer from '{repo}' would not load ({e})")
                 return None
 
-            # Calibration is mandatory: without it we cannot know whether
-            # llama.cpp adds BOS/EOS that we do not, and a missing special token
-            # is silently wrong output rather than an error.
-            if probe_url:
-                if not await self._calibrate(name, tokenizer, probe_url):
-                    self._failed.add(name)
-                    return None
-            else:
-                self._affixes[name] = ([], [])
+            # Verification is mandatory. A vocab mismatch does not raise anywhere —
+            # llama.cpp runs the wrong IDs and the model returns fluent nonsense — so
+            # this is the only thing standing between a new model and silent corruption.
+            if not probe_url:
+                self._disable(name, "no running model to verify against")
+                return None
+            if not await self._verify_and_calibrate(name, tokenizer, probe_url):
+                return None
 
             self._tokenizers[name] = tokenizer
-            logger.info(f"Pre-tokenization enabled for '{name}' (vocab from {repo})")
+            logger.info(f"Pre-tokenization active for '{name}' (vocab from {repo})")
             return tokenizer
 
     async def encode(
@@ -312,7 +366,11 @@ class TokenizerRegistry:
 
     def stats(self) -> dict:
         return {
+            "enabled": pretokenize_globally_enabled(),
             "gigatoken_available": self.gigatoken is not None,
-            "loaded": sorted(self._tokenizers),
-            "failed": sorted(self._failed),
+            "min_chars": MIN_PRETOKENIZE_CHARS,
+            "active": sorted(self._tokenizers),
+            # Kept with reasons: a model quietly on the slow path is the failure
+            # mode this whole design exists to prevent, so make it visible.
+            "not_active": dict(sorted(self._failed.items())),
         }

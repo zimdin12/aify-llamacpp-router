@@ -12,6 +12,5 @@
     "on",
     "--no-mmap",
     "--jinja"
-  ],
-  "pretokenize": true
+  ]
 }

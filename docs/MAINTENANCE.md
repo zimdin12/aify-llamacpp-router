@@ -1,0 +1,212 @@
+# Maintenance runbook
+
+Written for whoever (or whatever) picks this up next. It covers the two recurring
+jobs — **adding a model** and **updating llama.cpp / dependencies** — plus the
+traps that cost real debugging time, because none of them fail loudly.
+
+Repos come in a pair and are usually changed together:
+
+- `aify-llamacpp-router` — the router (this repo)
+- `aify-llamacpp` — the per-model inference container. **Directory is `aify-llamacpp`, not `aify-llama-cpp`.**
+
+---
+
+## Adding a model
+
+1. Drop a config in `config/models/<name>.json`. Copy the closest existing one.
+2. Add `<name>` to `MODELS` in `.env`.
+3. `docker compose up -d` and send it one request (models start on demand).
+4. Check it is pre-tokenizing:
+
+```bash
+curl -s localhost:11434/ready | python -m json.tool     # look at checks.pretokenize
+```
+
+If the model appears under `not_active`, the reason is printed with it. Get detail with:
+
+```bash
+docker exec llamacpp-router-service python scripts/verify_tokenizer_parity.py <name>
+```
+
+**You do not need to enable anything.** Pre-tokenization is on by default and gated
+on automatic verification — see [How pre-tokenization decides](#how-pre-tokenization-decides).
+
+### The one field you will probably need
+
+`tokenizer_repo`. The router needs the model's `tokenizer.json`, which GGUF repos
+usually do not ship. It derives the base repo by stripping `-GGUF`, and that is
+wrong for most community quants:
+
+| GGUF repo | derived | actually needed |
+|---|---|---|
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | `Qwen/Qwen3-Embedding-0.6B` | correct |
+| `mudler/Qwen3.6-35B-A3B-APEX-GGUF` | `mudler/Qwen3.6-35B-A3B-APEX` (404) | `Qwen/Qwen3.6-35B-A3B` |
+| `mudler/gemma-4-26B-A4B-it-APEX-GGUF` | `mudler/...-APEX` (404) | `google/gemma-4-26B-A4B-it` |
+
+Find the base via the quant repo's HF page — it is tagged `base_model:`.
+
+Getting it wrong is safe: verification fails, the model stays on llama.cpp's own
+tokenizer, and `/ready` says why. It is slower, never wrong.
+
+### Other fields worth knowing
+
+| field | note |
+|---|---|
+| `context_length` | Becomes `--ctx-size`, which is the **total KV budget shared across slots**, not per request. With `--parallel 2`, 262144 gives 131072 per slot. |
+| `pretokenize: false` | Opt a model out. Only needed to override a model that verifies but you want on the normal path. |
+| `mmproj_filename` | Vision projector; requires the matching support in the child repo. |
+| `extra_args` | Passed straight to `llama-server`. |
+
+---
+
+## Updating llama.cpp
+
+```bash
+cd ../aify-llamacpp
+scripts/update-llamacpp.sh            # report
+scripts/update-llamacpp.sh --apply    # rewrite the Dockerfile
+docker compose build
+docker tag aify-llamacpp-inference:latest aify-llamacpp:latest
+cd ../aify-llamacpp-router && docker compose up -d
+```
+
+Then confirm the new build is actually serving — this is the step people skip:
+
+```bash
+curl -s localhost:11434/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"<a-model>","messages":[{"role":"user","content":"hi"}],"max_tokens":5}' \
+  | grep -o '"system_fingerprint":"[^"]*"'
+```
+
+The fingerprint must show the new build number. If it shows the old one, see
+[image drift](#trap-image-drift) below.
+
+### Why the script exists
+
+Two things must move together and neither complains on its own:
+
+1. the pinned `:server-cuda` digest, and
+2. the CUDA runtime base in stage 2.
+
+Stage 1 ships only `llama-server` and the ggml libs; `libcudart`/`libcublas` come
+from the stage-2 base. If upstream moves to a new CUDA version and the base does
+not, you link a binary against a cuBLAS it was not built for. The script reads
+upstream's `CUDA_VERSION` from `.devops/cuda.Dockerfile` and keeps them in step.
+
+### Borrowing from forks
+
+Patches on top of upstream, rather than adopting a fork. See
+`../aify-llamacpp/patches/README.md`. Default builds stay prebuilt and fast;
+a patched build is opt-in.
+
+---
+
+## Updating Python dependencies
+
+Floors live in `service/requirements.txt` in both repos. They are `>=`, so a
+rebuild silently takes the newest release — check majors before rebuilding:
+
+```bash
+docker run --rm python:3.13-slim sh -c \
+  'pip install -q -r /dev/stdin < requirements.txt && pip list --format=freeze'
+```
+
+`huggingface-hub` in particular went 0.x → 1.x and is capped at `<2` because of it.
+The child repo depends on `hf_hub_download(repo_id, filename, local_dir, token)`
+returning exactly `local_dir/filename` — that is the caching check in
+`entrypoint.py` and `model_loader.py`. Verify it after a major bump.
+
+---
+
+## How pre-tokenization decides
+
+llama.cpp re-tokenizes the whole prompt on every request, including cache hits, at
+roughly 3 MB/s. The router tokenizes with gigatoken instead and hands over token
+IDs. Measured on a 4090, qwen3.6-35B, cache-hit turn at 55k tokens: **256ms → 145ms**.
+
+It turns itself on, per model, when **all** of these hold:
+
+1. `PRETOKENIZE` is not `off`
+2. the model config does not say `pretokenize: false`
+3. a `tokenizer.json` is fetchable for it
+4. **it reproduces the running model's own tokenization exactly** — all
+   `VERIFICATION_SAMPLES` compared against that container's `/tokenize`
+5. the request is over `PRETOKENIZE_MIN_CHARS` (default 1024) — below that the
+   extra template round trip costs what the tokenization saves
+
+Step 4 is the important one. It is not a flag anyone can forget, and it fails
+closed: any doubt means the normal path, which is always correct.
+
+These requests always take the normal path, to keep llama.cpp's server-side
+tool-call parsing and structured output: `tools`, `tool_choice`, `response_format`,
+`n>1`, and non-text (image) content.
+
+### Env
+
+| var | default | meaning |
+|---|---|---|
+| `PRETOKENIZE` | `on` | `off` disables it stack-wide |
+| `PRETOKENIZE_MIN_CHARS` | `1024` | below this, use the normal path |
+
+---
+
+## Traps
+
+These all fail silently. Each cost real time to find.
+
+### Trap: image drift
+
+Sub-containers pin the image they were **created** from. Rebuilding
+`aify-llamacpp` does not reach an existing container, so a "successful" update can
+serve months-old code. `ContainerManager` now compares each container's image
+against the current tag and recreates on mismatch — but always confirm via
+`system_fingerprint` after an update.
+
+### Trap: special tokens
+
+llama.cpp adds BOS/EOS from **GGUF metadata**; an HF tokenizer only adds what its
+**post-processor** encodes. These disagree per model — Qwen3.6 adds nothing,
+Ministral adds `[1]`, Gemma-4 adds `[2]`. The router derives the difference by
+probing the live model at load time. Never hardcode per-model rules.
+
+Consequence: compare against `/tokenize` with `"add_special": true`. With the
+default (`false`) a tokenizer that drops BOS/EOS looks correct. That mattered
+badly for Qwen3-Embedding, which pools on the **last** token — a missing trailing
+EOS changed the vector outright (0.22 abs drift) while every token count matched.
+
+### Trap: numpy scalars
+
+gigatoken returns `numpy.uint32`. It compares `==` to `int`, so a naive parity
+check passes, but `json.dumps` raises and the request 500s. Normalize with
+`to_int_list()`.
+
+### Trap: benchmarking against a warm cache
+
+llama.cpp's prompt cache will make the second arm of an A/B look far better than it
+is. An early measurement here read **44%** where the honest number was **3%**,
+purely because the token arm reused the text arm's cached prefix.
+
+Always: **disjoint corpora per arm**, and run both orderings. If a result looks too
+good, that is usually why.
+
+### Trap: embedding cost is per sequence
+
+Embedding requests are dominated by a **~1.9 ms/sequence** floor — slot scheduling
+plus serializing 1024 floats each — not by tokens. Same 6400 tokens: 15 ms as one
+sequence, 834 ms as 200. So tokenizer optimizations barely move embeddings, and
+`--ctx-size`/`--parallel` tuning did not help either (both were tested; bigger ctx
+was *slower*).
+
+---
+
+## Known limits
+
+- **No VRAM eviction.** The router will not stop one model to start another. With a
+  256k model loaded the 4090 sits at ~23.9/24.5 GB, so a second model needs a manual
+  `docker stop`.
+- **Tool-calling requests get no pre-tokenization**, because `/completion` returns raw
+  text and only `/v1/chat/completions` parses `tool_calls` — and that endpoint will not
+  accept token IDs. This is the main gap for agent workloads at long context.
+- **`qwen3-embedding-0.6b` is capped at `context_length: 512`** and *rejects* longer
+  chunks with HTTP 400 rather than truncating. Raising it costs roughly 2x bulk
+  throughput.
