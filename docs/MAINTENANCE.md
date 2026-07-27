@@ -70,15 +70,15 @@ docker tag aify-llamacpp-inference:latest aify-llamacpp:latest
 cd ../aify-llamacpp-router && docker compose up -d
 ```
 
-Then confirm the new build is actually serving — this is the step people skip:
+Then confirm — this is the step people skip:
 
 ```bash
-curl -s localhost:11434/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"model":"<a-model>","messages":[{"role":"user","content":"hi"}],"max_tokens":5}' \
-  | grep -o '"system_fingerprint":"[^"]*"'
+scripts/smoke-test.sh <chat-model> [embedding-model]
 ```
 
-The fingerprint must show the new build number. If it shows the old one, see
+It exercises chat, streaming, tool-call fallback, Ollama compatibility and
+embeddings, and prints the llama.cpp build actually serving requests. **That build
+string must be the new one.** If it is the old one, see
 [image drift](#trap-image-drift) below.
 
 ### Why the script exists

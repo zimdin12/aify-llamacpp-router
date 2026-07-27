@@ -4,6 +4,30 @@ Ollama-like LLM router that manages multiple [aify-llamacpp](https://github.com/
 
 Built on [aify-container](https://github.com/zimdin12/aify-container) — uses the Python Docker SDK to spawn, health-check, and auto-shutdown model containers.
 
+## What's new
+
+Measured on an RTX 4090 (24GB). Numbers are from controlled A/B runs with disjoint
+corpora — see [docs/MAINTENANCE.md](docs/MAINTENANCE.md#traps) for why that matters.
+
+| Area | Change | Impact |
+|---|---|---|
+| **Speed** | Pre-tokenize with [gigatoken](https://github.com/marcelroed/gigatoken) and hand llama-server token IDs, instead of letting it re-tokenize every request | Cache-hit turn at 55k tokens: **256ms → 145ms (−43%)**. Scales linearly with context |
+| | Chat fast path: `/apply-template` → gigatoken → `/completion`, model's own Jinja template preserved | Applies to plain long-context chat; tool-calling requests keep the normal path |
+| | Embeddings pre-tokenized on `/v1/embeddings` and `/api/embeddings` | ~3-4% — embeddings are bound by a ~1.9ms/sequence floor, not tokenization |
+| | Skip the fast path below `PRETOKENIZE_MIN_CHARS` (1024) | Measured break-even; below it the template round trip costs what it saves |
+| **Correctness** | Per-model verification against the running model's own `/tokenize` before pre-tokenizing anything | A vocab mismatch produces fluent nonsense, not an error. Fails closed to the normal path |
+| | BOS/EOS affixes learned by probing the live model | Differs per model — Qwen3.6 adds none, Ministral `[1]`, Gemma-4 `[2]` |
+| | Sub-containers recreated when their image tag has moved | A rebuilt `aify-llamacpp` previously never took effect: containers stayed pinned to the image they were created from |
+| | Reconcile guards each container individually | One container referencing a pruned image used to abort the whole sweep, silently skipping the rest |
+| **Currency** | llama.cpp pinned to **b10133**, CUDA runtime matched to **12.8.1** | Was ~3 months stale. Stage 1 ships only the binary, so a CUDA skew links against the wrong cuBLAS |
+| | Router on Python 3.13; dependency floors raised to verified versions | `huggingface-hub` was `>=0.24` against upstream 1.24 — the next rebuild would have crossed a major silently. Now capped `<2` |
+| **Maintenance** | `scripts/update-llamacpp.sh` | Bumps the digest and CUDA base together, reading upstream's `CUDA_VERSION`. They must move in step and neither complains alone |
+| | `scripts/verify_tokenizer_parity.py` | Reports *why* a model is or isn't pre-tokenizing; shares its implementation with the router so the two cannot drift |
+| | Optional patched source build (`LLAMACPP_VARIANT=source`) | Borrow fork features as patches on upstream instead of adopting a fork. Default stays prebuilt and fast |
+| | `scripts/smoke-test.sh` | One command to verify the whole stack after an update — chat, streaming, tool-call fallback, Ollama, embeddings, and which models are pre-tokenizing |
+| | `docs/MAINTENANCE.md` | Adding models, updating llama.cpp/deps, and the traps that fail silently |
+| | `GET /ready` reports pre-tokenization state per model, with reasons | A model quietly on the slow path is the failure this design exists to prevent |
+
 ## Quick Start
 
 ```bash
@@ -160,7 +184,7 @@ Models are defined in `config/models/*.json`. The catalog is shared with aify-ll
 
 Add new models by dropping a JSON file in `config/models/` and adding the name to `MODELS`.
 
-### Pre-tokenization (optional, per model)
+### Pre-tokenization
 
 llama.cpp re-tokenizes the entire prompt on every request, including when the prompt
 cache hits. At long context that dominates the turn. The router can tokenize with

@@ -91,6 +91,22 @@ def _completion_params(data: dict, tokens: list[int]) -> dict:
     return params
 
 
+# build_info per sub-container URL. /completion does not return system_fingerprint
+# the way /v1/chat/completions does, and that field is how you confirm a llama.cpp
+# update actually reached the running containers — so fetch it once and report it.
+_BUILD_INFO: dict[str, str] = {}
+
+
+async def _build_info(target_url: str) -> str | None:
+    if target_url not in _BUILD_INFO:
+        try:
+            resp = await get_client().get(f"{target_url}/props")
+            _BUILD_INFO[target_url] = resp.json().get("build_info") or ""
+        except Exception:
+            _BUILD_INFO[target_url] = ""
+    return _BUILD_INFO[target_url] or None
+
+
 async def _render_prompt(target_url: str, messages: list) -> str:
     """Ask the server to apply its own chat template. No tokenization happens here."""
     client = get_client()
@@ -138,7 +154,7 @@ async def chat_completion(data: dict, target_url: str, model_name: str, tokens: 
             }
         ],
         "usage": usage,
-        "system_fingerprint": result.get("system_fingerprint"),
+        "system_fingerprint": await _build_info(target_url),
     }
 
 
@@ -150,6 +166,7 @@ async def chat_completion_stream(data: dict, target_url: str, model_name: str, t
 
     chat_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
     created = int(time.time())
+    fingerprint = await _build_info(target_url)
 
     def chunk(delta: dict, finish: str | None = None) -> bytes:
         payload = {
@@ -157,6 +174,7 @@ async def chat_completion_stream(data: dict, target_url: str, model_name: str, t
             "object": "chat.completion.chunk",
             "created": created,
             "model": model_name,
+            "system_fingerprint": fingerprint,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
         return f"data: {json.dumps(payload)}\n\n".encode()
