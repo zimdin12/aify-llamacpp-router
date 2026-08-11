@@ -24,6 +24,13 @@ from .gpu import GPUAllocator
 
 logger = logging.getLogger(__name__)
 
+# A container that served a request this recently is assumed busy rather than dead,
+# so a failed health poll does not recycle it out from under an in-flight request.
+HEALTH_BUSY_GRACE_SECONDS = 300
+# ...but keep an escape hatch: this many times the configured retry count and it is
+# treated as hung regardless, so a genuinely wedged container still gets recovered.
+HEALTH_HUNG_MULTIPLIER = 8
+
 
 def _now():
     return datetime.now(timezone.utc)
@@ -492,6 +499,26 @@ class ContainerManager:
                     state.consecutive_health_failures += 1
 
                 if state.consecutive_health_failures >= defn.health_check.retries:
+                    # Busy is not dead. A 5s health timeout is shorter than plenty of
+                    # legitimate work — a cold prefill at 256k context, or a model that
+                    # has been pushed into VRAM oversubscription (on Windows that pages
+                    # to system RAM and degrades ~2x rather than failing). Restarting
+                    # then kills an in-flight generation and looks like an unrelated
+                    # crash to whatever was waiting on it.
+                    #
+                    # So require the container to look idle too. Escalate anyway well
+                    # past that point, since something still silent after minutes of
+                    # no traffic is genuinely hung rather than working.
+                    hard_limit = defn.health_check.retries * HEALTH_HUNG_MULTIPLIER
+                    serving = state.idle_seconds < HEALTH_BUSY_GRACE_SECONDS
+                    if serving and state.consecutive_health_failures < hard_limit:
+                        logger.warning(
+                            f"Health: {name} failed {state.consecutive_health_failures}x but "
+                            f"served a request {state.idle_seconds:.0f}s ago — treating as busy, "
+                            f"not restarting"
+                        )
+                        continue
+
                     logger.error(f"Health: {name} failed {state.consecutive_health_failures}x, restarting")
                     state.status = ContainerStatus.FAILED
                     try:

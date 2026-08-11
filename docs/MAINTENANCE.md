@@ -294,3 +294,22 @@ docker stop $(docker ps -q --filter name=llamacpp-router-llm-)
 
 The embedding model (~610MB) is negligible and can stay loaded. Until the router
 does eviction itself, this is manual.
+
+### Trap: health checks can kill a busy model mid-request
+
+The health monitor polls every 10s with a 5s timeout and restarts after 3 consecutive
+failures. That is shorter than plenty of legitimate work — a cold prefill at 256k
+context, or a model pushed into VRAM oversubscription (which on Windows degrades ~2x
+rather than failing). Recycling then kills an in-flight generation, and the caller
+sees an unrelated-looking crash rather than "slow".
+
+`_health_monitor_loop` now requires the container to *also* look idle
+(`HEALTH_BUSY_GRACE_SECONDS`, 300s since its last request) before restarting, with an
+escape hatch at `retries * HEALTH_HUNG_MULTIPLIER` failures so a genuinely wedged
+container is still recovered.
+
+Credit to comfyui-manager, who hit the same escalation from the diffusion side: a
+silently-paging model blocked their event loop long enough to trip a health check and
+get the container force-restarted mid-generation. Same failure, different stack — and
+worth remembering that "it fit, just slower" can escalate into "the job died" through
+a completely unrelated subsystem.
