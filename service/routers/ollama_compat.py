@@ -328,6 +328,65 @@ async def embeddings_ollama(body: OllamaEmbeddingRequest, request: Request):
 
 
 # ---------------------------------------------------------------------------
+# /api/version  (Ollama clients probe this FIRST to decide the backend is alive)
+# ---------------------------------------------------------------------------
+
+@router.get("/version")
+async def version():
+    """
+    Open WebUI and most Ollama clients call this before anything else, and treat a
+    non-200 as "connection failed" — they never reach /api/tags, so the model list
+    comes up empty even though everything else works.
+
+    Reporting the router's own version keeps this honest while still satisfying the
+    clients that parse it, since they only ever gate on "at least version X".
+    """
+    from service.config import get_config
+
+    return {"version": get_config().version}
+
+
+# ---------------------------------------------------------------------------
+# /api/ps  (which models are actually loaded — Ollama format)
+# ---------------------------------------------------------------------------
+
+@router.get("/ps")
+async def ps(request: Request):
+    """Running models. Clients use this to show what is warm; it also happens to be
+    the quickest way to see what is occupying VRAM."""
+    registry = _get_registry(request)
+    manager = _get_manager(request)
+
+    running = []
+    if manager:
+        from service.containers.models import ContainerStatus
+
+        for m in registry.list_models():
+            entry = registry.get_model(m["name"])
+            state = manager.states.get(entry.container_name) if entry else None
+            if not state or state.status != ContainerStatus.RUNNING:
+                continue
+            running.append(
+                {
+                    "name": m["name"],
+                    "model": m["name"],
+                    "size": 0,
+                    "digest": "",
+                    "details": {
+                        "format": "gguf",
+                        "family": entry.catalog.get("description", ""),
+                        "parameter_size": "",
+                        "quantization_level": "",
+                    },
+                    "expires_at": "",
+                    "size_vram": 0,
+                }
+            )
+
+    return {"models": running}
+
+
+# ---------------------------------------------------------------------------
 # /api/tags  (list models — Ollama format)
 # ---------------------------------------------------------------------------
 

@@ -92,6 +92,8 @@ llm-qwen3-4b (:8080)   llm-qwen3-embedding-0.6b (:8080)
 | `/api/embeddings` | POST | Ollama embedding format |
 | `/api/tags` | GET | List models (Ollama format) |
 | `/api/show` | POST | Model details (Ollama format) |
+| `/api/version` | GET | Version — Ollama clients probe this first to decide the backend is alive |
+| `/api/ps` | GET | Which models are currently loaded |
 
 ### Service
 
