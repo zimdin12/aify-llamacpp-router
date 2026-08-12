@@ -2,7 +2,7 @@
 # End-to-end check of the router. Run after updating llama.cpp, bumping deps,
 # or adding a model.
 #
-#   scripts/smoke-test.sh                 # uses the first chat model in /v1/models
+#   scripts/smoke-test.sh                 # lists models and exits (starts nothing)
 #   scripts/smoke-test.sh <chat-model> [embedding-model]
 #
 # Exits non-zero if anything fails, so it can gate a rebuild.
@@ -23,12 +23,28 @@ curl -sf --max-time 10 "$ROUTER/health" >/dev/null && ok "/health" || bad "/heal
 READY=$(curl -sf --max-time 10 "$ROUTER/ready")
 [ -n "$READY" ] && ok "/ready" || bad "/ready"
 
-CHAT="${1:-$(curl -sf --max-time 10 "$ROUTER/v1/models" | jqp "d['data'][0]['id']")}"
+# Deliberately NO default model. Picking one silently starts it, and starting a
+# model can mean pulling 18GB+ into a GPU something else is already using — the
+# router has no admission control to stop that. Make the caller say which one.
+CHAT="${1:-}"
 EMB="${2:-}"
-echo "  chat model: ${CHAT:-<none>}"
+if [ -z "$CHAT" ]; then
+  echo "  usage: scripts/smoke-test.sh <chat-model> [embedding-model]"
+  echo
+  echo "  available:"
+  curl -sf --max-time 10 "$ROUTER/v1/models" \
+    | python -c "import sys,json;[print('   ',m['id']) for m in json.load(sys.stdin)['data']]" 2>/dev/null
+  echo
+  echo "  NOTE: the named model will be STARTED if it is not already running."
+  curl -sf --max-time 10 "$ROUTER/api/ps" \
+    | python -c "
+import sys,json
+r=[m['name'] for m in json.load(sys.stdin).get('models',[])]
+print('  currently loaded:', ', '.join(r) if r else '(none)')" 2>/dev/null
+  exit 2
+fi
+echo "  chat model: $CHAT"
 [ -n "$EMB" ] && echo "  embedding model: $EMB"
-
-[ -n "$CHAT" ] || { bad "no chat model resolved"; exit 1; }
 
 head_ "chat"
 # A prompt long enough to cross PRETOKENIZE_MIN_CHARS, so the fast path is exercised.
@@ -41,7 +57,10 @@ print(json.dumps({"model":sys.argv[1],
 PY
 )
 OUT=$(curl -sf --max-time 900 "$ROUTER/v1/chat/completions" -H 'Content-Type: application/json' -d "$REQ")
-echo "$OUT" | grep -q "SMOKE OK" && ok "non-streaming chat" || bad "non-streaming chat: $(echo "$OUT" | head -c 200)"
+# Assert a well-formed completion, not exact wording: reasoning models legitimately
+# ignore "reply with exactly X" and a text match would fail on a working router.
+VALID=$(echo "$OUT" | jqp "'ok' if (d['choices'][0]['message'].get('content') or d['choices'][0]['message'].get('tool_calls')) and d['choices'][0].get('finish_reason') else 'bad'")
+[ "$VALID" = "ok" ] && ok "non-streaming chat" || bad "non-streaming chat: $(echo "$OUT" | head -c 200)"
 
 FP=$(echo "$OUT" | jqp "d.get('system_fingerprint')")
 echo "  llama.cpp build: ${FP:-unknown}"
@@ -58,7 +77,7 @@ for ln in sys.stdin:
     if b=='[DONE]': break
     out.append(json.loads(b)['choices'][0]['delta'].get('content') or '')
 print(''.join(out))")
-echo "$STREAM" | grep -q "SMOKE OK" && ok "streaming chat" || bad "streaming chat: $STREAM"
+[ -n "$STREAM" ] && ok "streaming chat (${#STREAM} chars)" || bad "streaming chat produced no content"
 
 head_ "tool calls take the normal path"
 TOOLREQ=$(python - "$CHAT" <<'PY'

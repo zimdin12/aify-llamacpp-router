@@ -65,26 +65,6 @@ def _get_manager(request: Request):
     return getattr(request.app.state, "container_manager", None)
 
 
-def _sync_stale_container_state(manager, state):
-    """Demote stale RUNNING state when the Docker container is gone or stopped."""
-    from service.containers.models import ContainerStatus
-
-    docker_client = getattr(manager, "docker", None)
-    if not docker_client or not state or not state.container_hostname:
-        return
-
-    try:
-        container = docker_client.containers.get(state.container_hostname)
-        if container.status == "running":
-            return
-    except Exception:
-        pass
-
-    state.status = ContainerStatus.STOPPED
-    state.container_id = None
-    state.container_hostname = None
-
-
 def _touch_last_request(request: Request, model_name: str):
     """Update last_request_at so the idle reaper doesn't kill active containers."""
     registry = getattr(request.app.state, "model_registry", None)
@@ -111,9 +91,8 @@ async def _ensure_model_running(request: Request, model_name: str):
         return
 
     from service.containers.models import ContainerStatus
+    manager.sync_state_from_docker(entry.container_name)
     state = manager.states.get(entry.container_name)
-    if state and state.status == ContainerStatus.RUNNING:
-        _sync_stale_container_state(manager, state)
     if state and state.status in (ContainerStatus.STOPPED, ContainerStatus.DEFINED, ContainerStatus.FAILED):
         logger.info(f"On-demand start for model '{model_name}' (container {entry.container_name})")
         await manager.start_container(entry.container_name)
@@ -363,7 +342,13 @@ async def ps(request: Request):
 
         for m in registry.list_models():
             entry = registry.get_model(m["name"])
-            state = manager.states.get(entry.container_name) if entry else None
+            if not entry:
+                continue
+            # Our state is in-memory; a container stopped outside the router still
+            # reads RUNNING until we look. Reporting that as "loaded" is worse than
+            # reporting nothing, since this is what people check for VRAM.
+            manager.sync_state_from_docker(entry.container_name)
+            state = manager.states.get(entry.container_name)
             if not state or state.status != ContainerStatus.RUNNING:
                 continue
             running.append(

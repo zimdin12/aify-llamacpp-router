@@ -29,26 +29,6 @@ def _get_manager(request: Request):
     return getattr(request.app.state, "container_manager", None)
 
 
-def _sync_stale_container_state(manager, state):
-    """Demote stale RUNNING state when the Docker container is gone or stopped."""
-    from service.containers.models import ContainerStatus
-
-    docker_client = getattr(manager, "docker", None)
-    if not docker_client or not state or not state.container_hostname:
-        return
-
-    try:
-        container = docker_client.containers.get(state.container_hostname)
-        if container.status == "running":
-            return
-    except Exception:
-        pass
-
-    state.status = ContainerStatus.STOPPED
-    state.container_id = None
-    state.container_hostname = None
-
-
 async def _ensure_model_running(request: Request, model_name: str):
     """Auto-start a model container if it's stopped (on-demand startup)."""
     registry = _get_registry(request)
@@ -61,9 +41,8 @@ async def _ensure_model_running(request: Request, model_name: str):
         return
 
     from service.containers.models import ContainerStatus
+    manager.sync_state_from_docker(entry.container_name)
     state = manager.states.get(entry.container_name)
-    if state and state.status == ContainerStatus.RUNNING:
-        _sync_stale_container_state(manager, state)
     if state and state.status in (ContainerStatus.STOPPED, ContainerStatus.DEFINED, ContainerStatus.FAILED):
         logger.info(f"On-demand start for model '{model_name}' (container {entry.container_name})")
         await manager.start_container(entry.container_name)

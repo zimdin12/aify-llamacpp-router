@@ -117,6 +117,31 @@ class ContainerManager:
         except Exception as e:
             logger.warning(f"Reconciliation failed: {e}")
 
+    def sync_state_from_docker(self, name: str) -> None:
+        """
+        Demote a RUNNING state whose container is actually gone or stopped.
+
+        Our state is in-memory, so anything that stops a container outside the
+        router — `docker stop`, an OOM kill, a crash — leaves us believing it is
+        still up. Callers that report or route on liveness should sync first,
+        otherwise they confidently describe a container that exited minutes ago.
+        """
+        state = self.states.get(name)
+        if not state or state.status != ContainerStatus.RUNNING:
+            return
+        if not self.docker or not state.container_hostname:
+            return
+        try:
+            container = self.docker.containers.get(state.container_hostname)
+            if container.status == "running":
+                return
+        except Exception:
+            pass
+
+        state.status = ContainerStatus.STOPPED
+        state.container_id = None
+        state.container_hostname = None
+
     def resolve_url(self, name: str) -> str | None:
         """Get the URL for a container, resolving shared_with references."""
         if name not in self.definitions:
