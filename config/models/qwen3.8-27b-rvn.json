@@ -1,0 +1,26 @@
+{
+  "repo": "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF",
+  "filename": "RVN-Q4_K_M-mtp.gguf",
+  "mmproj_repo": "unsloth/Qwen3.8-27B-GGUF",
+  "mmproj_filename": "mmproj-F16.gguf",
+  "tokenizer_repo": "Qwen/Qwen3.8-27B",
+  "context_length": 262144,
+  "gpu_layers": -1,
+  "chat_format": null,
+  "description": "Qwen3.8-27B RVN Heretic-abliterated (ARA x3, refusals 0-1/100 at KL 0.0085) - dense 27B, 16 attn + 48 GatedDeltaNet layers, 262K ctx, vision via mmproj",
+  "type": "chat",
+  "embedding_dims": null,
+  "extra_args": [
+    "--reasoning", "off",
+    "-fa", "on",
+    "--parallel", "1",
+    "--cache-type-k", "q4_0",
+    "--cache-type-v", "q4_0",
+    "--jinja",
+    "--spec-type", "ngram-simple",
+    "--temp", "0.7",
+    "--top-p", "0.8",
+    "--top-k", "20",
+    "--presence-penalty", "1.5"
+  ]
+}
