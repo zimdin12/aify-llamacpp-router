@@ -17,7 +17,7 @@
 
   "containers": {
     "defaults": {
-      "image": "ghcr.io/ggerganov/llama.cpp:server-cuda",
+      "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:241b4aecc9738c85f04c5d20be1d83303fcb32ec05ff3195ad2244efeb435c8e",
       "internal_port": 8080,
       "idle_timeout_seconds": 300,
       "startup_timeout_seconds": 120,

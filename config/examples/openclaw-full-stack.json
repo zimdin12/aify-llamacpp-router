@@ -48,7 +48,7 @@
     "definitions": {
 
       "embed-llm": {
-        "image": "ghcr.io/ggerganov/llama.cpp:server-cuda",
+        "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:241b4aecc9738c85f04c5d20be1d83303fcb32ec05ff3195ad2244efeb435c8e",
         "command": [
           "--model", "/models/bge-m3-Q8_0.gguf",
           "--port", "8080",
@@ -67,7 +67,7 @@
       },
 
       "inference-llm": {
-        "image": "ghcr.io/ggerganov/llama.cpp:server-cuda",
+        "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:241b4aecc9738c85f04c5d20be1d83303fcb32ec05ff3195ad2244efeb435c8e",
         "command": [
           "--model", "/models/qwen3.5-7b-Q4_K_M.gguf",
           "--port", "8080",
@@ -87,7 +87,7 @@
       },
 
       "fast-llm": {
-        "image": "ghcr.io/ggerganov/llama.cpp:server-cuda",
+        "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:241b4aecc9738c85f04c5d20be1d83303fcb32ec05ff3195ad2244efeb435c8e",
         "command": [
           "--model", "/models/glm-4-9b-chat-Q4_K_M.gguf",
           "--port", "8080",
@@ -107,14 +107,14 @@
 
       "openmemory-embed": {
         "_comment": "Instead of running its own embed model, openmemory uses embed-llm",
-        "image": "ghcr.io/ggerganov/llama.cpp:server-cuda",
+        "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:241b4aecc9738c85f04c5d20be1d83303fcb32ec05ff3195ad2244efeb435c8e",
         "shared_with": "embed-llm",
         "group": "openmemory"
       },
 
       "openmemory-extraction": {
         "_comment": "Instead of running its own extraction LLM, openmemory uses inference-llm",
-        "image": "ghcr.io/ggerganov/llama.cpp:server-cuda",
+        "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:241b4aecc9738c85f04c5d20be1d83303fcb32ec05ff3195ad2244efeb435c8e",
         "shared_with": "inference-llm",
         "group": "openmemory"
       },

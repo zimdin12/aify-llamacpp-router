@@ -44,6 +44,14 @@ async def _ensure_model_running(request: Request, model_name: str):
     manager.sync_state_from_docker(entry.container_name)
     state = manager.states.get(entry.container_name)
     if state and state.status in (ContainerStatus.STOPPED, ContainerStatus.DEFINED, ContainerStatus.FAILED):
+        # Re-sync the catalog first. The child builds its launch args from the copy on
+        # the shared volume, which is only written at router startup -- so recreating a
+        # container after a config edit would otherwise rebuild it from the stale copy
+        # and come up with exactly the settings we were trying to change.
+        try:
+            registry.sync_configs_to_data_volume()
+        except Exception as e:
+            logger.warning(f"Could not re-sync model configs before start: {e}")
         logger.info(f"On-demand start for model '{model_name}' (container {entry.container_name})")
         await manager.start_container(entry.container_name)
 

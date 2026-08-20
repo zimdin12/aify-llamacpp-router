@@ -423,3 +423,47 @@ It earned that twice. The first version scored 0/5 with both controls passing �
 model was emitting a `<think>` block and the 48-token budget truncated before the
 answer. The controls passed because the short-context case answered directly. A
 green control does not certify the whole instrument, only the part it exercises.
+
+---
+
+## Qwen3.8 chat template: the official one 400s on router traffic
+
+The template shipped in the GGUF asserts on conversation **shape**, and llama.cpp's
+autoparser probes every template with synthetic sequences that violate those
+assertions. The result is `HTTP 400 "Unable to generate parser for this template"`
+before any token is generated. Measured here, with and without tools:
+
+| conversation shape | official template | patched |
+|---|---|---|
+| system message first | OK | OK |
+| no system message | OK | OK |
+| **system message mid-conversation** | **400** | OK |
+| **tools + system mid-conversation** | **400** | OK |
+
+`config/templates/qwen3.8-router.jinja` removes exactly two of the nine
+`raise_exception` calls — "System message must be at the beginning" and "No user
+query found in messages" — and is loaded via `--chat-template-file`. The other seven
+(content types, reasoning effort, roles, empty messages) are real validation and stay.
+
+**Rendering is unchanged.** `/apply-template` output over three valid conversation
+shapes hashes byte-identically between official and patched. That check matters more
+than "the error went away": removing an assertion that also changed rendering would
+silently alter every prompt.
+
+Re-run `scripts/probe_chat_template.py` after any llama.cpp update — upstream
+PR #26252 (Aug 2) adds a Qwen3-specific parser that may make this unnecessary.
+
+## Measured: things that did NOT reproduce or did not apply
+
+Recorded so they are not re-chased.
+
+| claim | source | result here |
+|---|---|---|
+| `--spec-draft-n-max 2` beats 3 on 24GB | community + RVN card | **not reproducible.** First run 79.0 vs 68.4; repeat gave 70.0/75.5 vs 71.3/73.3 — tied. n-max 1 is worse (67-68). Run-to-run variance is ~±5 tok/s, so differences under ~10% need repeats |
+| decode collapses within one long generation | [#27444](https://github.com/ggml-org/llama.cpp/issues/27444) | **not reproduced.** 59.3 / 57.3 / 57.1 tok/s at 500 / 2000 / 6000 tokens. Reported on RTX 5090 at b10431+; we are on b10133 |
+| MTP repetition loop after long-then-short prompt | [#27296](https://github.com/ggml-org/llama.cpp/issues/27296) | **not reproduced** over 3 cycles with a 40k-token prompt followed by a short one |
+| quantized draft KV frees VRAM | draft KV defaults to F16 | **no measurable gain** — the MTP head is one layer, so its KV is negligible (22147 vs 22304 MiB) |
+
+Sustained decode with reasoning ON is **~57 tok/s**. An earlier 41 tok/s figure was a
+200-token generation where the thinking block had not amortized; short generations
+understate throughput badly once reasoning is on.

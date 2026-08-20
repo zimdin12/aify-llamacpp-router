@@ -153,7 +153,23 @@ class ContainerManager:
         try:
             container = self.docker.containers.get(state.container_hostname)
             if container.status == "running":
-                return
+                # Running, but possibly from a config we have since edited. Checking
+                # only at router startup is not enough: model configs live on a mounted
+                # volume, so editing one restarts nothing and `docker compose up -d`
+                # sees no change. Without this, an edit silently does nothing for as
+                # long as the container happens to stay up.
+                defn = self.definitions.get(name)
+                if defn is not None and self._config_is_stale(container, defn):
+                    logger.info(
+                        f"Config changed for {name} — stopping so the next request "
+                        f"recreates it with the new settings"
+                    )
+                    try:
+                        container.remove(force=True)
+                    except Exception as e:
+                        logger.warning(f"Could not remove {name} after config change: {e}")
+                else:
+                    return
         except Exception:
             pass
 
