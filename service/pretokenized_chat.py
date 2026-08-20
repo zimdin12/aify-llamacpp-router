@@ -93,18 +93,27 @@ def _completion_params(data: dict, tokens: list[int]) -> dict:
 
 # build_info per sub-container URL. /completion does not return system_fingerprint
 # the way /v1/chat/completions does, and that field is how you confirm a llama.cpp
-# update actually reached the running containers — so fetch it once and report it.
-_BUILD_INFO: dict[str, str] = {}
+# update actually reached the running containers.
+#
+# Cached with a TTL rather than forever: the value changes when a container is
+# recreated on a new image, and a permanent cache reports the OLD build after an
+# update — turning the one field you check to detect a stale image into a stale
+# reading of its own. That happened once here and read b10133 for a b10524 build.
+_BUILD_INFO: dict[str, tuple[float, str]] = {}
+_BUILD_INFO_TTL_SECONDS = 60
 
 
 async def _build_info(target_url: str) -> str | None:
-    if target_url not in _BUILD_INFO:
-        try:
-            resp = await get_client().get(f"{target_url}/props")
-            _BUILD_INFO[target_url] = resp.json().get("build_info") or ""
-        except Exception:
-            _BUILD_INFO[target_url] = ""
-    return _BUILD_INFO[target_url] or None
+    hit = _BUILD_INFO.get(target_url)
+    if hit and (time.time() - hit[0]) < _BUILD_INFO_TTL_SECONDS:
+        return hit[1] or None
+    try:
+        resp = await get_client().get(f"{target_url}/props")
+        value = resp.json().get("build_info") or ""
+    except Exception:
+        value = ""
+    _BUILD_INFO[target_url] = (time.time(), value)
+    return value or None
 
 
 async def _render_prompt(target_url: str, messages: list) -> str:
