@@ -459,9 +459,16 @@ async def show(request: Request):
     if not entry:
         raise HTTPException(404, f"Model '{model_name}' not found")
 
+    from service.context_window import ContextWindow
+
+    window = ContextWindow.from_catalog(entry.catalog)
     return {
         "modelfile": "",
-        "parameters": "",
+        # Ollama clients read num_ctx from here in preference to the GGUF metadata
+        # below, and are right to: the metadata reports what the architecture was
+        # trained for, this reports what the server was launched with. Only the
+        # second one bounds a conversation.
+        "parameters": window.as_ollama_parameters() if window else "",
         "template": "",
         "details": {
             "format": "gguf",

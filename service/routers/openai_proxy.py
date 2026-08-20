@@ -10,7 +10,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.background import BackgroundTask
-from starlette.responses import StreamingResponse
+from starlette.responses import JSONResponse, StreamingResponse
 
 from service.containers.proxy import get_client
 
@@ -114,18 +114,43 @@ def _finish(response, guard):
     return response
 
 
+def _model_window(request: Request, model_name):
+    """The model's context window, or None when it declares no context length."""
+    from service.context_window import ContextWindow
+
+    registry = getattr(request.app.state, "model_registry", None)
+    entry = registry.get_model(model_name) if (registry and model_name) else None
+    return ContextWindow.from_catalog(entry.catalog) if entry else None
+
+
+def _upstream_error(status: int, text: str, window):
+    """
+    Turn an upstream error into a response, translating context overflow.
+
+    Everything else is re-raised unchanged: guessing at the meaning of an error we
+    do not recognize would be worse than passing it through verbatim.
+    """
+    from service.context_window import is_context_overflow
+
+    if window and is_context_overflow(text):
+        logger.info(f"Context overflow from model; reporting limit {window.usable_tokens}")
+        return JSONResponse(status_code=400, content=window.overflow_error_body(text))
+    raise HTTPException(status, text)
+
+
 async def _proxy_to_model(request: Request, model_name: Optional[str], path: str):
     """Proxy request to the correct model sub-container."""
     target_url = await _resolve_model_url(request, model_name)
     guard = _begin_request(request, model_name)
     try:
-        return _finish(await _forward(request, target_url, path), guard)
+        window = _model_window(request, model_name)
+        return _finish(await _forward(request, target_url, path, window), guard)
     except BaseException:
         guard.release()
         raise
 
 
-async def _forward(request: Request, target_url: str, path: str):
+async def _forward(request: Request, target_url: str, path: str, window=None):
     """Do the actual proxying. Busy-tracking is the caller's job."""
     url = f"{target_url}{path}"
 
@@ -145,7 +170,7 @@ async def _forward(request: Request, target_url: str, path: str):
         if response.status_code != 200:
             error_body = await response.aread()
             await response.aclose()
-            raise HTTPException(response.status_code, error_body.decode())
+            return _upstream_error(response.status_code, error_body.decode(), window)
 
         async def stream_body():
             try:
@@ -162,7 +187,7 @@ async def _forward(request: Request, target_url: str, path: str):
     else:
         resp = await client.post(url, content=body, headers=headers)
         if resp.status_code != 200:
-            raise HTTPException(resp.status_code, resp.text)
+            return _upstream_error(resp.status_code, resp.text, window)
         return resp.json()
 
 
@@ -336,9 +361,11 @@ async def list_models(request: Request):
     registry = _get_registry(request)
     models = registry.list_models()
 
+    from service.context_window import ContextWindow
+
     data = []
     for m in models:
-        data.append({
+        entry_model = {
             "id": m["name"],
             "object": "model",
             "created": int(time.time()),
@@ -346,5 +373,14 @@ async def list_models(request: Request):
             "permission": [],
             "root": m["name"],
             "parent": None,
-        })
+        }
+        # Agents read the context window from here to decide when to compact their
+        # history. Omitting it does not make them cautious -- it makes them guess
+        # from the model name, and a guess above the real window overflows instead
+        # of compacting.
+        entry = registry.get_model(m["name"])
+        window = ContextWindow.from_catalog(entry.catalog) if entry else None
+        if window:
+            entry_model.update(window.as_openai_model_fields())
+        data.append(entry_model)
     return {"object": "list", "data": data}

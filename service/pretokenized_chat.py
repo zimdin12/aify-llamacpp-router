@@ -140,18 +140,17 @@ async def _render_prompt(target_url: str, data: dict) -> str:
     return resp.json()["prompt"]
 
 
-async def chat_completion(data: dict, target_url: str, model_name: str, tokens: list[int]):
-    """Non-streaming: /completion with token IDs, translated to OpenAI chat shape."""
-    client = get_client()
-    params = _completion_params(data, tokens)
-    resp = await client.post(f"{target_url}/completion", json=params)
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code, resp.text)
+def _usage(result: dict, fallback_prompt_n: int) -> dict:
+    """
+    OpenAI-shaped usage from a llama.cpp /completion result.
 
-    result = resp.json()
-    prompt_n = result.get("tokens_evaluated", len(tokens))
+    prompt_tokens is not a nicety. Agents decide when to compact their history from
+    it, and an agent that never sees it falls back to counting characters and
+    dividing by four -- an estimate whose error grows with exactly the code and
+    non-ASCII text that fills a long context, right as the decision gets tight.
+    """
+    prompt_n = result.get("tokens_evaluated", fallback_prompt_n)
     pred_n = result.get("tokens_predicted", 0)
-
     usage = {
         "prompt_tokens": prompt_n,
         "completion_tokens": pred_n,
@@ -162,6 +161,19 @@ async def chat_completion(data: dict, target_url: str, model_name: str, tokens: 
     cached = (result.get("timings") or {}).get("cache_n")
     if cached is not None:
         usage["prompt_tokens_details"] = {"cached_tokens": cached}
+    return usage
+
+
+async def chat_completion(data: dict, target_url: str, model_name: str, tokens: list[int]):
+    """Non-streaming: /completion with token IDs, translated to OpenAI chat shape."""
+    client = get_client()
+    params = _completion_params(data, tokens)
+    resp = await client.post(f"{target_url}/completion", json=params)
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, resp.text)
+
+    result = resp.json()
+    usage = _usage(result, len(tokens))
 
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex[:24]}",
@@ -192,6 +204,24 @@ async def chat_completion_stream(data: dict, target_url: str, model_name: str, t
     created = int(time.time())
     fingerprint = await _build_info(target_url)
 
+    # Callers opt in per the OpenAI streaming spec, and the aux clients that drive
+    # compaction do exactly that. Without it a streamed turn reports no token counts
+    # at all, so an agent watching its context grow simply never sees it grow.
+    include_usage = bool((data.get("stream_options") or {}).get("include_usage"))
+
+    def usage_chunk(usage: dict) -> bytes:
+        """Trailing usage-only chunk. choices is empty, per the spec."""
+        payload = {
+            "id": chat_id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model_name,
+            "system_fingerprint": fingerprint,
+            "choices": [],
+            "usage": usage,
+        }
+        return f"data: {json.dumps(payload)}\n\n".encode()
+
     def chunk(delta: dict, finish: str | None = None) -> bytes:
         payload = {
             "id": chat_id,
@@ -215,6 +245,7 @@ async def chat_completion_stream(data: dict, target_url: str, model_name: str, t
 
         yield chunk({"role": "assistant", "content": ""})
         finish = "stop"
+        final_event: dict = {}
         try:
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
@@ -229,6 +260,7 @@ async def chat_completion_stream(data: dict, target_url: str, model_name: str, t
                     yield chunk({"content": content})
 
                 if event.get("stop"):
+                    final_event = event
                     finish = _finish_reason(
                         event.get("stop_type"), bool(event.get("stopped_limit"))
                     )
@@ -236,6 +268,8 @@ async def chat_completion_stream(data: dict, target_url: str, model_name: str, t
             await response.aclose()
 
         yield chunk({}, finish)
+        if include_usage:
+            yield usage_chunk(_usage(final_event, len(tokens)))
         yield b"data: [DONE]\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
