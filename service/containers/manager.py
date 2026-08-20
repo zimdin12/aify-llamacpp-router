@@ -85,14 +85,17 @@ class ContainerManager:
                 # Per-container guard: one bad container must not abort the whole sweep.
                 try:
                     state = self.states[name]
-                    if name in self.definitions and self._image_is_stale(
-                        container, self.definitions[name].image
+                    defn_for_check = self.definitions.get(name)
+                    if defn_for_check is not None and (
+                        self._image_is_stale(container, defn_for_check.image)
+                        or self._config_is_stale(container, defn_for_check)
                     ):
-                        # Adopting this would keep serving the pre-rebuild image forever.
-                        # Drop it and let the next request recreate it from the new image.
+                        # Adopting this would keep serving the pre-rebuild image, or the
+                        # pre-edit model config, forever. Drop it and let the next request
+                        # recreate it.
                         logger.info(
-                            f"Image changed for {name} — discarding stale container, "
-                            f"will recreate on next request"
+                            f"Image or config changed for {name} — discarding stale "
+                            f"container, will recreate on next request"
                         )
                         try:
                             container.remove(force=True)
@@ -116,6 +119,22 @@ class ContainerManager:
                     logger.warning(f"Reconcile skipped '{name}': {e}")
         except Exception as e:
             logger.warning(f"Reconciliation failed: {e}")
+
+    @staticmethod
+    def _config_is_stale(container, defn) -> bool:
+        """
+        True if the container was built from a different model config than the
+        current one.
+
+        The image check alone is not enough: a model's launch args come from a
+        catalog entry on a shared volume, so editing it changes nothing Docker can
+        see. The container keeps serving the old settings and looks perfectly
+        healthy while doing it.
+        """
+        want = defn.labels.get("aify.config-hash")
+        if not want:
+            return False
+        return container.labels.get("aify.config-hash") != want
 
     def sync_state_from_docker(self, name: str) -> None:
         """
@@ -226,11 +245,12 @@ class ContainerManager:
                 container = None
                 try:
                     old = self.docker.containers.get(container_name)
-                    if self._image_is_stale(old, defn.image):
-                        # Reusing would silently pin the container to the old image,
-                        # so an image rebuild would never take effect.
+                    if self._image_is_stale(old, defn.image) or self._config_is_stale(old, defn):
+                        # Reusing would pin the container to the old image or the old
+                        # model config, so neither a rebuild nor a config edit would
+                        # ever take effect.
                         logger.info(
-                            f"Image changed for {container_name} — recreating instead of reusing"
+                            f"Image or config changed for {container_name} — recreating instead of reusing"
                         )
                         old.remove(force=True)
                     elif old.status in ("exited", "created"):

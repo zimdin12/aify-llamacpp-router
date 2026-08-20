@@ -48,7 +48,7 @@ for spec in "$@"; do
   docker logs "$NAME" 2>&1 | grep -oE "n_ctx_slot = [0-9]+|n_slots = [0-9]+" | sort -u | sed 's/^/    /'
   echo "    VRAM after load: $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
 
-  docker exec "$NAME" python3 - <<'PY'
+  docker exec -i "$NAME" python3 - <<'PY'
 import json,time,urllib.request
 B="http://localhost:8080"
 def post(p,d,t=1800):
@@ -63,5 +63,5 @@ print(f"    decode {t.get('predicted_per_second',0):8.1f} tok/s"
       f"   prefill {t.get('prompt_per_second',0):8.0f} tok/s")
 PY
   docker rm -f "$NAME" >/dev/null 2>&1
-  sleep 2
+  sleep 12   # let VRAM actually release before the next variant loads
 done

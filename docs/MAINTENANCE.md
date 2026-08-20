@@ -313,3 +313,78 @@ silently-paging model blocked their event loop long enough to trip a health chec
 get the container force-restarted mid-generation. Same failure, different stack — and
 worth remembering that "it fit, just slower" can escalate into "the job died" through
 a completely unrelated subsystem.
+
+---
+
+## Measured: Qwen3.8-27B RVN on the 4090
+
+Dense 27B (16 attention + 48 GatedDeltaNet layers), `RVN-Q4_K_M-mtp.gguf`, q4_0 KV.
+
+### Context ceiling — set by VRAM, and it fails silently
+
+| ctx | decode | note |
+|---|---|---|
+| 131072 | 86.7 tok/s | + vision also fine (85.7) |
+| **184320** | **86.8 tok/s** | **the configured maximum** |
+| 204800 | 45.4 tok/s | KV spills to host |
+| 262144 | 23.7 tok/s | badly spilled |
+
+Both cliff readings reproduced across two runs. **A higher context reporting LOWER
+VRAM is the spill signature** — 204800 reads 22969 MiB against 184320's 23115 MiB
+while running half as fast, because llama.cpp could not place the whole KV on device
+and put the rest on the host. Never read "VRAM went down" as "it fits now."
+
+Vision costs ~1.1 GB and moves the ceiling to ~131072. To enable it, restore
+`mmproj_filename` and drop `context_length` to 131072.
+
+### Speculative decoding: use draft-mtp
+
+| spec-type | decode |
+|---|---|
+| none | 51.2 |
+| ngram-simple (m=48 or m=8) | 51.9 |
+| **draft-mtp** | **82.5 (+61%)** |
+
+The `-mtp` GGUF keeps the native MTP head, and `--spec-type draft-mtp` uses it.
+ngram is ~neutral on this model, unlike the ~3x it gave a MoE on copy-heavy work —
+the decode probe here is deliberately non-copyable, which is the honest worst case.
+
+### Agent-loop latency at the tuned config
+
+| prompt tokens | cold prefill | cache-hit turn (median) |
+|---|---|---|
+| 4,027 | 2.6 s | 0.28 s |
+| 30,027 | 12.5 s | 0.46 s |
+| 90,027 | 45.7 s | 0.71 s |
+| 150,028 | 92.6 s | 1.08 s |
+
+Prefill runs ~2,245 tok/s. Cache-hit turns stay near a second even at 150k, which is
+the number that decides whether an agent feels responsive.
+
+### Trap: editing a model config does nothing to a running container
+
+A model's launch args are built by the child from its catalog entry on a shared
+volume, so Docker sees no change when you edit it. Before this was fixed, editing
+`config/models/*.json` and restarting the router left the old container serving the
+old settings — healthy, and wrong. It cost a measurement here: a "tuned" config
+benchmarked at 4.9 tok/s because the container was still running the previous one.
+
+The registry now stamps `aify.config-hash` on each container and the manager
+recreates on mismatch, alongside the image check. Confirm what is actually running:
+
+```bash
+docker logs <container> | grep "Starting: llama-server" | tail -1
+```
+
+### Trap: the container memory limit OOM-kills large models
+
+Sub-container memory was hardcoded to 8g. A 27B at a 150k-token prompt exceeds that
+and Docker kills it (`OOMKilled: true`, exit 137) — which surfaces to the router as
+`ConnectError`, looking like a network fault rather than a memory one. Now
+`LLAMACPP_MEMORY_LIMIT`, default 32g. Size it for the largest model served.
+
+### Trap: `>=` floors cross majors on rebuild
+
+`mcp` 2.0 moved `mcp.server.fastmcp` and broke router startup on a routine rebuild,
+because the floor was `>=1.28.0` with no ceiling. Every dependency with a real major
+version now carries one. When adding a dependency, add the ceiling in the same edit.

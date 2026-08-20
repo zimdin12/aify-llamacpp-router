@@ -6,6 +6,7 @@ ContainerDefinition entries for each model. Manages the mapping
 from model name → sub-container.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -185,7 +186,25 @@ class ModelRegistry:
                     timeout_seconds=5,
                     retries=3,
                 ),
-                resources=ResourceConfig(cpu_limit="4", memory_limit="8g"),
+                resources=ResourceConfig(
+                    cpu_limit=os.getenv("LLAMACPP_CPU_LIMIT", "8"),
+                    # 8g was the original default and it OOM-kills (exit 137) on a
+                    # 16GB model: a long prompt needs host memory for the request,
+                    # tokenization and llama.cpp's own buffers on top of the weights.
+                    # Observed killing a 27B at a 150k-token prompt. Sized for the
+                    # largest model served, not the smallest.
+                    memory_limit=os.getenv("LLAMACPP_MEMORY_LIMIT", "32g"),
+                ),
+                # The launch args are built by the child from this catalog entry, which
+                # lives on a shared volume rather than in the container spec -- so Docker
+                # sees no change when it is edited. Stamp a hash so a stale container is
+                # detectable; without it, editing a model config silently does nothing
+                # until someone removes the container by hand.
+                labels={
+                    "aify.config-hash": hashlib.sha256(
+                        json.dumps(catalog, sort_keys=True).encode()
+                    ).hexdigest()[:16]
+                },
                 idle_timeout_seconds=catalog.get("idle_timeout_seconds", 600),
                 startup_timeout_seconds=3600,  # model download can take 30+ min for large models
                 auto_start=catalog.get("auto_start", False),

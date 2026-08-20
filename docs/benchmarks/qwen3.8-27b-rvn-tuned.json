@@ -1,0 +1,39 @@
+{
+  "model": "qwen3.8-27b-rvn",
+  "label": "final: 180k ctx, q4_0 KV, draft-mtp, 32g mem",
+  "decode_tok_s": 67.19915970033408,
+  "context": [
+    {
+      "words": 4000,
+      "prompt_tokens": 4027,
+      "cold_s": 2.593403099999705,
+      "hit_median_s": 0.2807268500000646,
+      "hit_min_s": 0.24393050000071526,
+      "cached_tokens": 4023
+    },
+    {
+      "words": 30000,
+      "prompt_tokens": 30027,
+      "cold_s": 12.522315599999274,
+      "hit_median_s": 0.45464829999764333,
+      "hit_min_s": 0.3443196000007447,
+      "cached_tokens": 30023
+    },
+    {
+      "words": 90000,
+      "prompt_tokens": 90027,
+      "cold_s": 45.675012500003504,
+      "hit_median_s": 0.7066235000020242,
+      "hit_min_s": 0.6114608999996562,
+      "cached_tokens": 90023
+    },
+    {
+      "words": 150000,
+      "prompt_tokens": 150028,
+      "cold_s": 92.60333459999674,
+      "hit_median_s": 1.0790455500027747,
+      "hit_min_s": 0.9341424000012921,
+      "cached_tokens": 150024
+    }
+  ]
+}

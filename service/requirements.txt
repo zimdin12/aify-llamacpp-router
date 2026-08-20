@@ -1,23 +1,23 @@
 # Core framework
 fastapi>=0.140.0
 uvicorn[standard]>=0.51.0
-pydantic>=2.13.0
+pydantic>=2.13.0,<3
 
 # MCP server (SSE transport)
-mcp[cli]>=1.28.0
+mcp[cli]>=1.28.0,<2
 
 # Configuration
-python-dotenv>=1.2.0
+python-dotenv>=1.2.0,<2
 
 # HTTP client (for proxy and calling sub-services)
-httpx>=0.28.0
+httpx>=0.28.0,<1
 
 # Docker SDK (for managing sub-containers)
-docker>=7.2.0
+docker>=7.2.0,<8
 
 # Fast tokenizer for the opt-in pre-tokenization path (service/tokenization.py).
 # Optional at runtime — the router falls back to llama.cpp's tokenizer without it.
-gigatoken>=0.10.0
+gigatoken>=0.10.0,<1
 
 # Add service-specific dependencies below
 # ---
