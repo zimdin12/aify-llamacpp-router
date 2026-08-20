@@ -388,3 +388,38 @@ and Docker kills it (`OOMKilled: true`, exit 137) — which surfaces to the rout
 `mcp` 2.0 moved `mcp.server.fastmcp` and broke router startup on a routine rebuild,
 because the floor was `>=1.28.0` with no ceiling. Every dependency with a real major
 version now carries one. When adding a dependency, add the ceiling in the same edit.
+
+### Measured: what else was worth tuning (and what was not)
+
+All on Qwen3.8-27B RVN, 4090, q4_0 KV, draft-mtp.
+
+| lever | result | verdict |
+|---|---|---|
+| gigatoken pre-tokenization | cache-hit turns 7-13% faster, growing with context | keep on |
+| KV `q4_0` vs quality | **5/5 needle recall at 50k AND 120k tokens** | q4_0 is free context |
+| `--batch-size` 512 / 2048 / 4096 | 2774 / 2812 / 2793 tok/s prefill | no effect, leave it |
+| `--spec-draft-n-max` 3 / 6 / 10 | 77 / 64 / 21 tok/s decode | **keep the default 3** |
+
+Two of those are worth remembering:
+
+**KV quantization is not costing accuracy here.** `q4_0` was chosen to buy context,
+and a needle-in-a-haystack probe recalls 5/5 at every depth at both 50k and 120k
+tokens. Throughput tuning would never have revealed the alternative, because KV
+damage shows up as degraded recall rather than as an error.
+
+**Deeper MTP drafts are actively harmful**, and the Ridge model card's suggested
+`--spec-draft-n-max 6` would cost ~17% here. On a dense model every rejected draft
+wastes a full forward pass. Published per-model recommendations do not transfer
+across hardware; measure them.
+
+### The recall probe, and why it has controls
+
+`scripts/kv_recall_probe.py` plants a unique code at five depths and asks for it
+back. It runs a positive control (needle in a trivial context) and a negative
+control (asking for a needle never planted) **in the same run**, because a probe
+that cannot return ABSENT cannot be trusted when it returns PRESENT.
+
+It earned that twice. The first version scored 0/5 with both controls passing — the
+model was emitting a `<think>` block and the 48-token budget truncated before the
+answer. The controls passed because the short-context case answered directly. A
+green control does not certify the whole instrument, only the part it exercises.
