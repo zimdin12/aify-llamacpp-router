@@ -4,6 +4,7 @@ Supports SSE/chunked streaming (important for LLM inference).
 """
 
 import logging
+import os
 
 import httpx
 from fastapi import Request
@@ -18,8 +19,14 @@ _client: httpx.AsyncClient | None = None
 def get_client() -> httpx.AsyncClient:
     global _client
     if _client is None:
+        # 300s was too short once reasoning is on: Qwen3.8 defaults to xhigh effort
+        # and will spend 20k+ tokens thinking, which at ~57 tok/s is well past five
+        # minutes for a single request. The timeout fired as an httpx ReadTimeout and
+        # surfaced as a bare 500, which reads like a model fault rather than a client
+        # deadline. Configurable so a slower model or deeper reasoning can raise it.
         _client = httpx.AsyncClient(
-            timeout=httpx.Timeout(300.0, connect=10.0),
+            timeout=httpx.Timeout(
+                float(os.getenv("PROXY_READ_TIMEOUT_SECONDS", "1800")), connect=10.0),
             follow_redirects=True,
             limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
         )

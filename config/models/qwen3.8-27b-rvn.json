@@ -28,7 +28,13 @@
     "--top-k",
     "20",
     "--chat-template-file",
-    "/data/models/qwen3.8-router.jinja"
+    "/data/models/qwen3.8-router.jinja",
+    "--reasoning-effort",
+    "medium",
+    "--reasoning-budget",
+    "16384",
+    "--reasoning-budget-message",
+    "\n\nThinking time is up. Give the final answer now, using what you have."
   ],
   "mmproj_filename_disabled_for_context": "mmproj-F16.gguf"
 }

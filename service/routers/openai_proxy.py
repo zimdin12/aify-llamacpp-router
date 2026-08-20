@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from starlette.background import BackgroundTask
 from starlette.responses import StreamingResponse
 
 from service.containers.proxy import get_client
@@ -77,24 +78,55 @@ async def _resolve_model_url(request: Request, model_name: Optional[str] = None)
     return url
 
 
-def _touch_last_request(request: Request, model_name: Optional[str]):
-    """Update last_request_at so the idle reaper doesn't kill active containers."""
+def _begin_request(request: Request, model_name: Optional[str]):
+    """
+    Mark the model's container busy for this request.
+
+    Must be released when the caller has the whole response -- see _finish(). A
+    guard that is taken and never released pins the container forever, so every
+    path out of the handler has to go through _finish() or release().
+    """
+    from service.containers.manager import RequestGuard
+
     registry = getattr(request.app.state, "model_registry", None)
     manager = _get_manager(request)
     if not registry or not manager or not model_name:
-        return
+        return RequestGuard(None)
     entry = registry.get_model(model_name)
     if not entry:
-        return
-    state = manager.states.get(entry.container_name)
-    if state:
-        state.last_request_at = datetime.now(timezone.utc)
+        return RequestGuard(None)
+    return manager.begin_request(entry.container_name)
+
+
+def _finish(response, guard):
+    """
+    Release the guard once the caller actually has the response.
+
+    A StreamingResponse returns from the handler immediately and keeps generating
+    afterwards, so releasing here would mark the container idle at the first token
+    rather than the last. Starlette runs the background task after the stream is
+    done, which is the moment we actually want.
+    """
+    if isinstance(response, StreamingResponse):
+        response.background = BackgroundTask(guard.release)
+    else:
+        guard.release()
+    return response
 
 
 async def _proxy_to_model(request: Request, model_name: Optional[str], path: str):
     """Proxy request to the correct model sub-container."""
     target_url = await _resolve_model_url(request, model_name)
-    _touch_last_request(request, model_name)
+    guard = _begin_request(request, model_name)
+    try:
+        return _finish(await _forward(request, target_url, path), guard)
+    except BaseException:
+        guard.release()
+        raise
+
+
+async def _forward(request: Request, target_url: str, path: str):
+    """Do the actual proxying. Busy-tracking is the caller's job."""
     url = f"{target_url}{path}"
 
     body = await request.body()
@@ -167,15 +199,24 @@ async def chat_completions(request: Request):
     if entry and tokenizers:
         from service.pretokenized_chat import try_pretokenized_chat
 
+        # The fast path bypasses _proxy_to_model, so it needs its own busy guard --
+        # otherwise long generations on the path we actually optimized for are the
+        # ones the idle reaper kills.
+        guard = _begin_request(request, model_name)
         try:
             fast = await try_pretokenized_chat(data, target_url, entry, tokenizers)
         except HTTPException:
+            guard.release()
             raise
         except Exception as e:
+            guard.release()
             logger.warning(f"Pre-tokenized chat failed, falling back: {e}")
             fast = None
+        else:
+            if fast is None:
+                guard.release()
         if fast is not None:
-            return fast
+            return _finish(fast, guard)
 
     # Reconstruct request with consumed body
     scope = request.scope.copy()

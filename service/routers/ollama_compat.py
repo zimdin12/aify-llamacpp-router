@@ -13,6 +13,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 from starlette.responses import StreamingResponse
 
 from service.containers.proxy import get_client
@@ -65,18 +66,27 @@ def _get_manager(request: Request):
     return getattr(request.app.state, "container_manager", None)
 
 
-def _touch_last_request(request: Request, model_name: str):
-    """Update last_request_at so the idle reaper doesn't kill active containers."""
+def _begin_request(request: Request, model_name: str):
+    """Mark the model's container busy until the returned guard is released."""
+    from service.containers.manager import RequestGuard
+
     registry = getattr(request.app.state, "model_registry", None)
     manager = _get_manager(request)
     if not registry or not manager:
-        return
+        return RequestGuard(None)
     entry = registry.get_model(model_name)
     if not entry:
-        return
-    state = manager.states.get(entry.container_name)
-    if state:
-        state.last_request_at = datetime.now(timezone.utc)
+        return RequestGuard(None)
+    return manager.begin_request(entry.container_name)
+
+
+def _finish(response, guard):
+    """Release the guard when the caller has the whole response, stream included."""
+    if isinstance(response, StreamingResponse):
+        response.background = BackgroundTask(guard.release)
+    else:
+        guard.release()
+    return response
 
 
 async def _ensure_model_running(request: Request, model_name: str):
@@ -145,8 +155,17 @@ def _extract_options(options: Optional[dict]) -> dict:
 
 @router.post("/chat")
 async def chat(body: OllamaChatRequest, request: Request):
+    """Busy-tracking wrapper. The work is in _chat_impl."""
+    guard = _begin_request(request, body.model)
+    try:
+        return _finish(await _chat_impl(body, request), guard)
+    except BaseException:
+        guard.release()
+        raise
+
+
+async def _chat_impl(body: OllamaChatRequest, request: Request):
     target_url = await _resolve_url(request, body.model)
-    _touch_last_request(request, body.model)
 
     # Translate to OpenAI format
     openai_body = {
@@ -225,8 +244,17 @@ async def chat(body: OllamaChatRequest, request: Request):
 
 @router.post("/generate")
 async def generate(body: OllamaGenerateRequest, request: Request):
+    """Busy-tracking wrapper. The work is in _generate_impl."""
+    guard = _begin_request(request, body.model)
+    try:
+        return _finish(await _generate_impl(body, request), guard)
+    except BaseException:
+        guard.release()
+        raise
+
+
+async def _generate_impl(body: OllamaGenerateRequest, request: Request):
     target_url = await _resolve_url(request, body.model)
-    _touch_last_request(request, body.model)
 
     openai_body = {
         "model": body.model,
@@ -289,8 +317,17 @@ async def generate(body: OllamaGenerateRequest, request: Request):
 
 @router.post("/embeddings")
 async def embeddings_ollama(body: OllamaEmbeddingRequest, request: Request):
+    """Busy-tracking wrapper. The work is in _embeddings_impl."""
+    guard = _begin_request(request, body.model)
+    try:
+        return _finish(await _embeddings_impl(body, request), guard)
+    except BaseException:
+        guard.release()
+        raise
+
+
+async def _embeddings_impl(body: OllamaEmbeddingRequest, request: Request):
     target_url = await _resolve_url(request, body.model)
-    _touch_last_request(request, body.model)
 
     openai_body = {"model": body.model, "input": body.prompt}
 

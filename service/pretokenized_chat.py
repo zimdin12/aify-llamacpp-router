@@ -116,10 +116,25 @@ async def _build_info(target_url: str) -> str | None:
     return value or None
 
 
-async def _render_prompt(target_url: str, messages: list) -> str:
+# Fields that change the rendered prompt rather than sampling. They MUST be
+# forwarded to /apply-template: the template turns reasoning_effort into a real
+# system message (its own default is xhigh, which asks the model to deliberate at
+# length), so dropping them here would silently ignore the caller's choice and
+# quietly think for thousands of tokens they never asked for. A per-request
+# thinking depth is the whole mechanism an agent uses to think briefly on easy
+# turns and deeply on hard ones, so losing it on the fast path would trade the
+# behaviour for the latency.
+TEMPLATE_FIELDS = ("reasoning_effort", "chat_template_kwargs", "add_generation_prompt")
+
+
+async def _render_prompt(target_url: str, data: dict) -> str:
     """Ask the server to apply its own chat template. No tokenization happens here."""
     client = get_client()
-    resp = await client.post(f"{target_url}/apply-template", json={"messages": messages})
+    payload = {"messages": data["messages"]}
+    for field in TEMPLATE_FIELDS:
+        if data.get(field) is not None:
+            payload[field] = data[field]
+    resp = await client.post(f"{target_url}/apply-template", json=payload)
     if resp.status_code != 200:
         raise RuntimeError(f"/apply-template returned {resp.status_code}: {resp.text[:200]}")
     return resp.json()["prompt"]
@@ -249,7 +264,7 @@ async def try_pretokenized_chat(data: dict, target_url: str, entry, tokenizers):
         return None
 
     try:
-        prompt = await _render_prompt(target_url, data["messages"])
+        prompt = await _render_prompt(target_url, data)
     except Exception as e:
         logger.warning(f"Pre-tokenized chat: /apply-template failed, falling back: {e}")
         return None

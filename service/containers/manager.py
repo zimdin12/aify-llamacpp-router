@@ -36,6 +36,39 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+class RequestGuard:
+    """
+    Marks a container busy for the lifetime of one request, then stamps it idle.
+
+    Acquired when a request starts and released when the caller has the last byte
+    -- which for a streaming response is long after the handler returned, so the
+    release is tied to the response finishing rather than to the function exiting.
+
+    Release is idempotent: the streaming path can be torn down more than once
+    (client disconnect plus normal completion) and a double decrement would mark a
+    busy container idle while it is still generating.
+    """
+
+    def __init__(self, state):
+        self._state = state
+        if state is not None:
+            state.in_flight += 1
+
+    def release(self):
+        state, self._state = self._state, None
+        if state is None:
+            return
+        state.in_flight = max(0, state.in_flight - 1)
+        state.last_request_at = _now()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
 class ContainerManager:
     def __init__(self, definitions: dict[str, ContainerDefinition], defaults: dict[str, Any]):
         self.definitions = definitions
@@ -516,6 +549,10 @@ class ContainerManager:
                     await task
                 except asyncio.CancelledError:
                     pass
+
+    def begin_request(self, name: str) -> RequestGuard:
+        """Mark a container busy until the returned guard is released."""
+        return RequestGuard(self.states.get(name))
 
     async def _idle_reaper_loop(self):
         while True:

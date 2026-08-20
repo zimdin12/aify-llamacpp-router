@@ -467,3 +467,45 @@ Recorded so they are not re-chased.
 Sustained decode with reasoning ON is **~57 tok/s**. An earlier 41 tok/s figure was a
 200-token generation where the thinking block had not amortized; short generations
 understate throughput badly once reasoning is on.
+
+### The chat template's default reasoning effort is `xhigh`
+
+Qwen3.8's template turns `reasoning_effort` into a real system message, and with
+nothing set it injects *"Reasoning effort is set to xhigh. Please think carefully
+through the task, validate key assumptions, consider plausible alternatives..."*
+into every request. It once spent 24,000 tokens exploring a semver function and
+never emitted any code — no loop, just instructed to deliberate without limit.
+
+`medium` injects nothing at all and is the neutral baseline; that is why the
+config sets `--reasoning-effort medium` rather than leaving the template default.
+Check what a template actually renders before trusting its default:
+
+    docker exec <model-container> curl -s -X POST http://localhost:8080/apply-template       -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"hi"}]}'
+
+Do not "fix" verbose thinking with `--reasoning-budget N`. A budget truncates every
+request identically, which is the opposite of thinking more on hard turns than easy
+ones. The budget in the config is a runaway stop, not a tuning knob — it comes with
+`--reasoning-budget-message` so that if it ever binds, the model is told to answer
+rather than being cut off mid-sentence. Callers set depth per request instead.
+
+### Anything that changes the prompt must be forwarded to `/apply-template`
+
+The pre-tokenization fast path renders the prompt via `/apply-template` and then
+hands llama.cpp token IDs. Any field that affects rendering — `reasoning_effort`,
+`chat_template_kwargs` — has to be in `TEMPLATE_FIELDS` in `pretokenized_chat.py`.
+A field left out is not an error: the prompt renders with template defaults and the
+caller's choice is silently ignored, so asking for shallow thinking gets xhigh
+anyway. Sampling parameters are different — those belong in `PARAM_MAP`.
+
+### A container serving a long request must not look idle
+
+`ContainerState.idle_seconds` returns 0 while `in_flight > 0`. Before that, it
+measured time since a request *arrived*, so a generation running longer than the
+idle timeout was indistinguishable from an abandoned container: the reaper stopped
+a model 616s into a generation and the caller got `Server disconnected without
+sending a response`, three runs in a row. Reasoning turns routinely pass ten
+minutes, so this is the common case.
+
+Every request path takes a `RequestGuard` and must release it — including the
+streaming paths, where release is attached to the response's background task
+because the generator outlives the handler. `tests/test_idle_guard.py` covers it.

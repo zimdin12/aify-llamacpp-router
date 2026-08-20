@@ -66,11 +66,25 @@ class ContainerState(BaseModel):
     internal_port: int = 8080
     started_at: Optional[datetime] = None
     last_request_at: Optional[datetime] = None
+    in_flight: int = Field(0, description="Requests currently being served")
     consecutive_health_failures: int = 0
     error_message: Optional[str] = None
 
     @property
     def idle_seconds(self) -> float:
+        """
+        Seconds with nothing to do. Zero while a request is still being served.
+
+        last_request_at records when a request *arrived*, so a generation that runs
+        longer than the idle timeout looks exactly like an abandoned container. It
+        is not: reaping it drops the caller's connection mid-answer. Reasoning turns
+        routinely run past ten minutes, so this is the common case, not the corner.
+
+        Defined here rather than in the reaper so every consumer -- reaper, /ready,
+        the container API -- reads the same answer.
+        """
+        if self.in_flight > 0:
+            return 0.0
         if self.last_request_at is None:
             return 0.0
         return (datetime.now(timezone.utc) - self.last_request_at).total_seconds()
