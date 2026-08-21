@@ -1,10 +1,10 @@
 {
   "repo": "Qwen/Qwen3-Embedding-0.6B-GGUF",
   "filename": "Qwen3-Embedding-0.6B-Q8_0.gguf",
-  "context_length": 512,
+  "context_length": 32768,
   "gpu_layers": -1,
   "chat_format": null,
-  "description": "Qwen3 Embedding 0.6B Q8_0 — 1024-dim text embeddings, 610MB VRAM",
+  "description": "Qwen3 Embedding 0.6B Q8_0 \u0101\u20ac\u201d 1024-dim text embeddings, 610MB VRAM",
   "type": "embedding",
   "embedding_dims": 1024,
   "idle_timeout_seconds": 86400,
