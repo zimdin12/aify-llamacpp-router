@@ -509,3 +509,28 @@ minutes, so this is the common case.
 Every request path takes a `RequestGuard` and must release it — including the
 streaming paths, where release is attached to the response's background task
 because the generator outlives the handler. `tests/test_idle_guard.py` covers it.
+
+### One model at a time on a 24GB card
+
+Measured on an RTX 4090 (24564 MiB), with a 3751 MiB Windows desktop baseline:
+
+| model | context | resident VRAM |
+|---|---|---|
+| qwen3.8-27b-rvn (Q4_K_M, q4_0 KV) | 184320 | 19603 MiB |
+| qwen3-embedding-0.6b | 32768 | 4954 MiB |
+
+Together that is 24557 MiB against a 24564 MiB card, so the two models this router
+serves cannot both be resident -- and the chat model alone fits with under 800 MiB
+to spare once the desktop is accounted for.
+
+This does not fail loudly. Windows WDDM oversubscribes GPU memory by paging to host
+rather than returning an allocation error, so an over-committed card produces a
+model that decodes three to four times slower with no OOM, no error, and nothing in
+the logs. The signature is decode speed collapsing to ~24 tok/s while *reported*
+VRAM goes down rather than up.
+
+So treat "is the GPU free" as a question to ask, not assume, and check free VRAM
+rather than utilization -- a run sitting in a CPU-bound phase reports low GPU
+utilization while still holding all of its memory. There is no admission control in
+the router today: it will happily start a second model into a card that cannot hold
+it.

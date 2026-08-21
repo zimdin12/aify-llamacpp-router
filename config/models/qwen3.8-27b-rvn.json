@@ -6,7 +6,7 @@
   "context_length": 184320,
   "gpu_layers": -1,
   "chat_format": null,
-  "description": "Qwen3.8-27B RVN Heretic-abliterated (ARA x3, refusals 0-1/100 at KL 0.0085) - dense 27B, 16 attn + 48 GatedDeltaNet layers. 180k ctx at ~87 tok/s measured; 262k spills KV to host and drops to ~24 tok/s. Vision available at 131k ctx.",
+  "description": "Qwen3.8-27B RVN Heretic-abliterated (ARA x3, refusals 0-1/100 at KL 0.0085) - dense 27B, 16 attn + 48 GatedDeltaNet layers. 184320 ctx at ~84 tok/s measured; 262k spills KV to host and drops to ~24 tok/s. Resident VRAM measured 19603 MiB at this context with q4_0 KV, so it needs a 24GB card to itself - see docs/MAINTENANCE.md on co-tenancy. Vision available at 131k ctx.",
   "type": "chat",
   "embedding_dims": null,
   "extra_args": [
