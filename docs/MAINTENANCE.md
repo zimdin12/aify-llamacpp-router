@@ -534,3 +534,61 @@ rather than utilization -- a run sitting in a CPU-bound phase reports low GPU
 utilization while still holding all of its memory. There is no admission control in
 the router today: it will happily start a second model into a card that cannot hold
 it.
+
+### Never enable DRY sampling on a coding model
+
+DRY (`--dry-multiplier`) penalises repeated token sequences. Valid code repeats
+constantly -- `is not None`, `list[tuple[int, int, int]]`, `except Exception as e`
+-- so DRY deletes tokens out of exactly those constructs and emits code that does
+not parse:
+
+    if self._wake_event is not and not self._wake_event.is_set():   # "None" deleted
+    def merge(...) -> 1, int, int]]:                                # "list[tuple[int" deleted
+
+All three benchmark tasks failed to import. The failure is not degraded quality,
+it is syntactically broken output, and `--dry-allowed-length 4` was not
+conservative enough to prevent it.
+
+It was also unnecessary. DRY was added to stop a degenerate repetition loop in
+Estonian, and with DRY disabled the loop stayed fixed -- the multilingual imatrix
+was the entire cause and the entire cure. Two variables were changed at once and
+only the isolation test showed which one mattered. Change one thing.
+
+If a repetition problem ever genuinely needs DRY, note that `--dry-penalty-last-n`
+defaults to **64 tokens**, which is shorter than any loop worth fixing. Enabling
+DRY without raising it looks applied and does nothing.
+
+### Calibration, not bit-rate, is what broke non-English output
+
+The catalog ran `RVN-Q4_K_M-mtp.gguf` for weeks. That is a full double-refined ARA
+abliteration -- not the repo's "legacy" pre-RVN file -- but it is quantized against
+an English-narrow importance matrix. In a 4-bit quant the imatrix decides which
+weights keep precision, so Estonian vocabulary got almost none: the model produced
+correct Estonian inside verses and then looped indefinitely trying to restate the
+same words in isolation.
+
+`RVN-IQ4_XS-multilingual-mtp.gguf` fixed it outright despite being a *lower*
+bit-rate, because its imatrix covers 20+ languages plus code and tool-use
+structures. Prefer the `-multilingual` family for anything not purely English.
+
+Verify which file is actually installed by size or SHA256, never by filename --
+`RVN-Q4_K_M-mtp.gguf` and `RVN-Q4_K_M-multilingual-mtp.gguf` differ by 256 bytes
+and the GGUF metadata records no imatrix provenance at all.
+
+### Measured: IQ4_XS multilingual + vision on the 4090
+
+| config | max clean context | decode |
+|---|---|---|
+| with vision (Q8 projector) | 212992 | 86.7 tok/s |
+| without vision | 245760 | 90.1 tok/s |
+| **shipped: 196608 with vision** | — | **115.2 tok/s** |
+
+Vision costs 32768 tokens of context, not the ~53k previously recorded here. The
+projector ships in the same repo as the weights, which removes the cross-repo
+mismatch risk, and it genuinely sees: scored 5/5 on a generated image including
+object positions.
+
+Both maximum configurations sit near 21.7 GB, leaving under 3 GB for the desktop --
+which has been measured swinging between 1957 and 3751 MiB depending on which apps
+are open. That swing is larger than the entire vision projector, so re-read free
+VRAM at load time; a baseline recorded yesterday is not a baseline.

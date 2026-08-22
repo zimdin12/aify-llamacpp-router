@@ -1,0 +1,53 @@
+# Neli aega
+
+**Section tags to use (one per part):**
+
+```
+[Kevad]
+[Suvi]
+[Sügis]
+[Talv]
+```
+
+---
+
+**[Kevad]**
+Jää puruneb, jõgi võtab jälle
+Linnud naasevad kullases valguses
+Lilled tõusevad ja maa soojeneb
+Tuul kannab lõhna, aed hakkab õitsema
+Süda lööb uuesti, kevad äratab
+
+**[Suvi]**
+Päike ei kuku, ööd jäävad lühikesed
+Mets hummab tähtede all
+Ujun järves, liiv on kooma jalge all
+Kuldne õhtu langeb rahule
+Vaba olen — suvi kuulub meile
+
+**[Sügis]**
+Kollased lehed keerlevad Õhtu tuules
+Vihm koputab, aken on külm
+Õhk muutub, kuid süda jääb sooja
+Maa on rikkalik, vaigus tuleb
+Sügis peegeldub veis ja läheb mööda
+
+**[Talv]**
+Lumivalge vaikus, maa on valge
+Tähtedega Õhtu, pikk ja külm
+Jää ja tuli, sügav rahu
+Käed soojas, hing jääb seisma
+Talv hoiab valgust — talv kannab rahu
+
+---
+
+### Quick notes for the generator
+
+| Tag | Season | Mood / feel |
+|---|---|---|
+| `[Kevad]` | Spring | Gentle, awakening, hopeful; soft melody, building warmth |
+| `[Suvi]` | Summer | Open, warm, carefree; brighter key, longer phrasing |
+| `[Sügis]` | Autumn | Melancholic, reflective; descending lines, slower tempo |
+| `[Talv]` | Winter | Still, sparse, intimate; minimal arrangement, quiet close |
+
+The song moves from a building, thawing feel in spring through peak openness in summer, eases into amber-toned reflection in autumn, and ends on a hushed, frozen stillness in winter. Feel free to tag the whole piece with a tempo like *"moderate, 90 BPM, folk-pop, Estonian"* if your generator accepts style prompts.

@@ -1,12 +1,12 @@
 {
   "repo": "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF",
-  "filename": "RVN-Q4_K_M-mtp.gguf",
-  "mmproj_repo": "unsloth/Qwen3.8-27B-GGUF",
+  "filename": "RVN-IQ4_XS-multilingual-mtp.gguf",
+  "mmproj_repo": "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF",
   "tokenizer_repo": "Qwen/Qwen3.8-27B",
-  "context_length": 184320,
+  "context_length": 196608,
   "gpu_layers": -1,
   "chat_format": null,
-  "description": "Qwen3.8-27B RVN Heretic-abliterated (ARA x3, refusals 0-1/100 at KL 0.0085) - dense 27B, 16 attn + 48 GatedDeltaNet layers. 184320 ctx at ~84 tok/s measured; 262k spills KV to host and drops to ~24 tok/s. Resident VRAM measured 19603 MiB at this context with q4_0 KV, so it needs a 24GB card to itself - see docs/MAINTENANCE.md on co-tenancy. Vision available at 131k ctx.",
+  "description": "Qwen3.8-27B RVN Heretic-abliterated (double-refined ARA; refusals measured 0/10 on this quant) on the MULTILINGUAL imatrix, with vision. Measured on a 4090: 115 tok/s at 196608 ctx with the projector attached; max clean ctx is 212992 with vision and 245760 without, so vision costs 32768 tokens. Do not enable DRY -- it deletes tokens from repeated code patterns and produces syntactically broken output. See docs/MAINTENANCE.md.",
   "type": "chat",
   "embedding_dims": null,
   "extra_args": [
@@ -27,14 +27,20 @@
     "0.95",
     "--top-k",
     "20",
-    "--chat-template-file",
-    "/data/models/qwen3.8-router.jinja",
     "--reasoning-effort",
     "medium",
     "--reasoning-budget",
     "16384",
     "--reasoning-budget-message",
-    "\n\nThinking time is up. Give the final answer now, using what you have."
+    "\n\nThinking time is up. Give the final answer now, using what you have.",
+    "--dry-multiplier",
+    "0.0",
+    "--dry-base",
+    "1.75",
+    "--dry-allowed-length",
+    "4",
+    "--dry-penalty-last-n",
+    "4096"
   ],
-  "mmproj_filename_disabled_for_context": "mmproj-F16.gguf"
+  "mmproj_filename": "mmproj-Qwen3.8-27B-Q8_0.gguf"
 }

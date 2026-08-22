@@ -1,0 +1,45 @@
+# Hooaegade Laul (Song of the Seasons)
+
+**[Kevad]**
+Maa ärkab uue valgusega
+Lumi sulab, linnud laulavad
+Esimene õis avab silmad
+Ja soe tuul kannab lootust
+
+**[Suvi]**
+Päike ei taha lahkuda
+Öö on vaid lühike und
+Kõik on elus, kõik on elus
+Ja õhtu ei lõppe kunagi
+
+**[Sügis]**
+Lehed langevad kuldseks
+Tuul kannab aega minema
+Iga õhtu veidi pikem
+Ja süda kannab kerget kurbust
+
+**[Talv]**
+Lumehelbed tantsivad vaikselt
+Maailm on valge ja vaikne
+Pimedus on sügav, kuid südames
+On tuli, mis ootab kevadet
+
+---
+
+## Section tags for the generator
+
+Use these one-per-verse, in order:
+
+1. `[Kevad]`
+2. `[Suvi]`
+3. `[Sügis]`
+4. `[Talv]`
+
+---
+
+## Feel / musical direction per section
+
+- **Kevad** – Gentle, unhurried. Light strings or soft piano, a slow build as if the melody is waking up. Tempo can be a slow waltz.
+- **Suvi** – Open and expansive. Brighter, longer sustained notes; a sense of the horizon never closing. Slightly faster, almost lazy in the best way.
+- **Sügis** – Bittersweet and reflective. A minor key shift, wind-like phrasing, the tempo drifts a little like a cooling breeze.
+- **Talv** – Sparse and quiet. Space between notes, deep bass tones, the feeling of stillness and snow. The last line ("…ootab kevadet") should feel like a small, warm ember before the song fades.
