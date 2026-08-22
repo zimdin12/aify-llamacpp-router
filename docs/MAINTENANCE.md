@@ -592,3 +592,30 @@ Both maximum configurations sit near 21.7 GB, leaving under 3 GB for the desktop
 which has been measured swinging between 1957 and 3751 MiB depending on which apps
 are open. That swing is larger than the entire vision projector, so re-read free
 VRAM at load time; a baseline recorded yesterday is not a baseline.
+
+### Detecting a VRAM spill: throughput, and nothing else
+
+Tested directly, same model, one context known clean and one known to spill:
+
+| state | decode | shared mem | dedicated mem |
+|---|---|---|---|
+| idle | — | 58 MiB | 1966 MiB |
+| 196608 (clean) | 143.9 tok/s | 580 MiB | 23572 MiB |
+| 262144 (spilled) | 27.2 tok/s | 778 MiB | 23580 MiB |
+| **discrimination** | **5.28x** | 1.34x | 1.00x |
+
+Windows exposes `\GPU Adapter Memory(*)\Shared Usage`, which looks like it should
+be a direct paging indicator. It is not: it reads 580 MiB while running perfectly
+clean and rises only 1.34x across a five-fold performance collapse, so no threshold
+separates the states. Dedicated usage is flat to three significant figures across
+that same collapse — the sharpest available proof that no memory reading can answer
+this question. `nvidia-smi` free VRAM is worse still: it moves the *wrong way*,
+reporting more free memory at the spilled setting than the clean one.
+
+Find the cliff instead of looking for a baseline: sweep context downward on the same
+job until throughput jumps discontinuously. 262144 -> 229376 gave 27 -> 50 tok/s,
+and 212992 gave 86.7. The cliff locates itself and needs no historical reference.
+
+Distinguishing spill from a hang: a spill is 3-4x slower but steady and nonzero; a
+genuine deadlock goes to zero and stays there.
+
