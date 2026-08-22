@@ -619,3 +619,15 @@ and 212992 gave 86.7. The cliff locates itself and needs no historical reference
 Distinguishing spill from a hang: a spill is 3-4x slower but steady and nonzero; a
 genuine deadlock goes to zero and stays there.
 
+Two questions, two instruments. "Am I spilling" is a magnitude comparison and needs
+a uniform workload or a matched pair — the cliff sweep satisfies this by holding the
+job fixed. "Is it wedged" is zero versus nonzero and does not care about workload
+uniformity at all. Do not carry the caution from the first question into the second.
+
+The precondition both share: whatever you watch must provably tick during the stage
+you are judging. A progress bar that sits at 0% through a whole stage reads
+identically whether that stage is working, spilling, or deadlocked — zero there is
+absence of evidence, not evidence of absence. Confirm the signal moves during a
+known-good run before trusting it to report a bad one. This is the same error as
+the Shared Usage counter above: readable is not the same as discriminating.
+
