@@ -758,3 +758,22 @@ points at the regime.
 And when pre-registering outcomes, include "it does not complete". That is a
 result, and usually the most actionable one.
 
+### Pre-register the decision rule, not just the outcomes
+
+Listing what each result would mean is half of it. The other half is the boundary:
+what counts as "near prediction A" rather than "near prediction B". Without a
+threshold fixed before the number exists, a middling result gets adjudicated once
+you can see it — which does not feel like fudging, it feels like judgement, and it
+is exactly what pre-registration is for.
+
+Worked next door on two competing cost models predicting 1442s and 1641s, with
+~28s of measured noise. At 2 sigma the bands are 1386-1498 for one and 1585-1697
+for the other, leaving **87s of the 199s gap with no verdict** — 44% of the
+separation. A result can legitimately land there, so "neither model is
+distinguished by this measurement" has to be a pre-registered outcome in its own
+right.
+
+When the ambiguous band is uncomfortably wide, the lever is replication, not
+analysis: another sample moves the noise term from inference onto measurement. A
+clean "no verdict" is a real result and usually cheaper than chasing one.
+
