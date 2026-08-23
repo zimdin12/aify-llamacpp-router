@@ -777,3 +777,24 @@ When the ambiguous band is uncomfortably wide, the lever is replication, not
 analysis: another sample moves the noise term from inference onto measurement. A
 clean "no verdict" is a real result and usually cheaper than chasing one.
 
+### The claimant cannot certify the claim
+
+Every instrument failure recorded above was found by someone other than the person
+who built it, and that pattern held even among people actively hunting for this
+exact defect.
+
+Next door: a stall probe was built *because* an instrument had been misread, both
+its controls were closed carefully, and within the hour an unvalidated magnitude
+conclusion was drawn from it — the reassuring reading, as usual. Having the
+controls did not prevent it. An outside question about what the reading could
+actually support did.
+
+Here: the stale-timer defect was caught by a control I wrote. The unlabelled
+placeholder in my own correction was not — it was caught one hop downstream, by
+someone repeating it faithfully as fact. Each side found the other's; neither found
+their own.
+
+So the practical form is not "build better instruments". It is: state what a
+reading supports separately from what you believe, and get the gap between them
+looked at by someone who does not want the result.
+
