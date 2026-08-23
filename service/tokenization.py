@@ -18,6 +18,7 @@ tokenize. A slower request is always better than a wrong one.
 
 import asyncio
 import logging
+import time
 import os
 from pathlib import Path
 from typing import List, Optional
@@ -109,6 +110,8 @@ class TokenizerRegistry:
     def __init__(self, cache_dir: str = "/data/tokenizers"):
         self.cache_dir = Path(cache_dir)
         self._tokenizers: dict = {}
+        self.last_encode_ms: float | None = None
+        self.last_encode_tokens: int | None = None
         self._affixes: dict = {}
         self._failed: dict = {}  # model -> why it is not pre-tokenizing
         self._locks: dict = {}
@@ -350,8 +353,30 @@ class TokenizerRegistry:
             # gigatoken returns a numpy array of uint32. Those are not JSON
             # serializable, so convert to native ints — .tolist() does that in
             # one pass, unlike list(), which leaves numpy scalars behind.
+            #
+            # Timed at the call site on purpose. The A/B harness only ever recorded
+            # end-to-end request time, so the tokenization term was never isolated
+            # and the result got quoted as a percentage -- which silently encoded
+            # the harness's generation length rather than any property of the
+            # optimisation. An absolute duration recorded next to the token count
+            # cannot be distorted that way, and accrues during normal operation
+            # instead of needing a benchmark nobody re-runs.
+            started = time.perf_counter()
             encoded = [prefix + to_int_list(tokenizer.encode(t)) + suffix for t in texts]
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            n_tokens = sum(len(e) for e in encoded)
+            self.last_encode_ms = elapsed_ms
+            self.last_encode_tokens = n_tokens
+            logger.info(
+                f"Pre-tokenized {n_tokens} tokens for '{entry.name}' in "
+                f"{elapsed_ms:.1f} ms ({len(texts)} text(s))"
+            )
         except Exception as e:
+            # Clear the reading. Leaving the previous call's numbers in place is
+            # worse than having none: they are plausible, they look current, and
+            # they describe different work.
+            self.last_encode_ms = None
+            self.last_encode_tokens = None
             logger.warning(
                 f"Pre-tokenization failed for '{entry.name}', falling back to text: {e}"
             )
