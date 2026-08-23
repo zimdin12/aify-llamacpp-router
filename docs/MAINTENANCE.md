@@ -817,3 +817,27 @@ Emit `116s`, not `116`. Emit `23561 MiB`, not `23561`. It is a smaller change th
 any of the controls above and it defends against the one failure a control cannot,
 because the artifact under test is behaving perfectly.
 
+### Two correct memory readings that appear to contradict each other
+
+This machine reports, at the same moment:
+
+    Windows host : 95.1 GB total,  6.6 GB available, 11.6 GB already paged out
+    WSL2 VM      : 62.8 GB total, 49.0 GB available
+
+Both are correct. They are nested scopes: the VM's 62.8 GB is an allocation the
+host must hold, so the VM's comfortable headroom sits *inside* the allocation that
+makes the host tight. A container measuring from inside sees room; the Windows-side
+processes it competes with do not.
+
+The router's sub-containers compete on the Windows side of that boundary, so host
+memory pressure is a real mechanism here even when a neighbouring VM workload reads
+as comfortable. When comparing memory figures with anything outside this stack,
+establish which pool is being measured before concluding anyone is wrong.
+
+Related and worth knowing generally: `Free` and `Available` are different numbers.
+Free counts only untouched pages; Available adds reclaimable cache and is what
+predicts whether an allocation succeeds. On Linux the gap can be tens of gigabytes.
+On this Windows host they happened to be identical, so the distinction did not
+change the conclusion — but it has to be checked rather than assumed, and the
+pagefile figure is harder evidence than either.
+
