@@ -736,3 +736,25 @@ with something left over to be wrong about. Separate them before reporting, and
 when a decomposition matters, pick the next sample where the candidate models
 diverge most rather than where they already agree.
 
+### Where memory readings ARE useful
+
+The rule above — that memory cannot detect a spill — has a boundary worth stating,
+or it hardens into "memory readings are worthless", which is wrong and throws away
+the one thing they do well.
+
+They cannot answer *are we spilling*: dedicated usage moved 1.00x across a 5.28x
+throughput collapse. They can answer *is this run in the same resource regime as
+the others*. A step that quadruples a buffer can cross an allocation limit and take
+a different code path — a host fallback, a tiled path, paging — and the resulting
+slowdown looks identical to a model with the wrong exponent. Both come in above
+prediction, and they imply opposite things: a wrong exponent is wrong at every
+size, while a regime change means the new sample is not comparable to the ones that
+built the model.
+
+So record memory per arm, as description rather than as verdict. Smooth scaling
+with a cost overrun points at the model; a discontinuity in memory alongside it
+points at the regime.
+
+And when pre-registering outcomes, include "it does not complete". That is a
+result, and usually the most actionable one.
+
