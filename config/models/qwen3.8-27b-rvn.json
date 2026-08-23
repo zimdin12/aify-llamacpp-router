@@ -3,10 +3,10 @@
   "filename": "RVN-IQ4_XS-multilingual-mtp.gguf",
   "mmproj_repo": "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF",
   "tokenizer_repo": "Qwen/Qwen3.8-27B",
-  "context_length": 196608,
+  "context_length": 204800,
   "gpu_layers": -1,
   "chat_format": null,
-  "description": "Qwen3.8-27B RVN Heretic-abliterated (double-refined ARA; refusals measured 0/10 on this quant) on the MULTILINGUAL imatrix, with vision. Measured on a 4090: 115 tok/s at 196608 ctx with the projector attached; max clean ctx is 212992 with vision and 245760 without, so vision costs 32768 tokens. Do not enable DRY -- it deletes tokens from repeated code patterns and produces syntactically broken output. See docs/MAINTENANCE.md.",
+  "description": "Qwen3.8-27B RVN Heretic-abliterated (double-refined ARA; 0/10 refusals measured on this quant) on the MULTILINGUAL imatrix, with vision. 204800 is the largest context that holds FULL decode speed with the projector attached: 125 tok/s here vs 126 at 196608, but 98 at 208896 and 81 at 212992. Speed degrades before memory does - +8% context past this costs -36% decode while VRAM moves 46 MiB. Do not enable DRY. See docs/MAINTENANCE.md.",
   "type": "chat",
   "embedding_dims": null,
   "extra_args": [

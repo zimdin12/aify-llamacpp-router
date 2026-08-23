@@ -870,3 +870,27 @@ other than what was asked.
 For memory pressure, sample the rate over an interval. For anything cumulative, ask
 whether it describes now or ever.
 
+### Speed degrades before memory does — find the flat, not the threshold
+
+Context frontier measured on the shipped build (IQ4_XS multilingual + Q8 projector):
+
+| ctx | decode | free VRAM |
+|---|---|---|
+| 196608 | 126.3 tok/s | 930 MiB |
+| 200704 | 126.5 | 818 |
+| **204800** | **125.4** | **700** |
+| 208896 | 97.9 | 782 |
+| 212992 | 81.1 | 878 |
+| 229376 | 50.6 | — |
+| 262144 | 27.2 | — |
+
+204800 is the largest context holding full speed. Past it, +8% context costs -36%
+decode while VRAM moves 46 MiB — memory is flat across the whole collapse, and at
+212992 it reports MORE free than at 204800 while running a third slower.
+
+An earlier sweep declared 212992 "clean" by stopping at the first arm above an
+arbitrary 60 tok/s threshold. That found *above threshold*, not *flat*. A threshold
+picked before you know the curve's shape encodes a guess about where the answer is;
+sweep until consecutive arms agree with each other instead, and let the flat region
+define itself.
+

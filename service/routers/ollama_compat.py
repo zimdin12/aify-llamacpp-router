@@ -109,6 +109,7 @@ async def _ensure_model_running(request: Request, model_name: str):
         # container after a config edit would otherwise rebuild it from the stale copy
         # and come up with exactly the settings we were trying to change.
         try:
+            registry.reload_catalogs()
             registry.sync_configs_to_data_volume()
         except Exception as e:
             # Fail closed. Starting anyway means the sub-container builds its launch

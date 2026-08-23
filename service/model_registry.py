@@ -181,6 +181,23 @@ class ModelRegistry:
                         out[name] = hashlib.sha256(fh.read()).hexdigest()
         return out
 
+    def reload_catalogs(self):
+        """
+        Re-read catalog files from disk into the in-memory registry.
+
+        The registry is built once at startup, but the catalogs it was built from
+        can change underneath it — and the sub-container reads the volume copy, not
+        this one. Without a reload the router advertises the window it booted with
+        while launching the one on disk: /v1/models said 196608 while the process
+        ran 204800, so a client sized its context to a number nothing was using.
+        Same defect as the stale volume copy, one layer up.
+        """
+        for name in list(self.models):
+            try:
+                self._register_model(name)
+            except Exception as e:
+                logger.error(f"Could not reload catalog for '{name}': {e}")
+
     def _register_model(self, name: str):
         """Register a model from catalog config."""
         catalog_path = self.catalog_dir / f"{name}.json"
