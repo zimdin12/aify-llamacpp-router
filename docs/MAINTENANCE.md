@@ -841,3 +841,30 @@ On this Windows host they happened to be identical, so the distinction did not
 change the conclusion — but it has to be checked rather than assumed, and the
 pagefile figure is harder evidence than either.
 
+### A total is not a rate
+
+The host-memory concern recorded above is withdrawn, and how it failed is worth
+more than the concern was.
+
+The evidence offered was "11.6 GB has been written to the pagefile" — described at
+the time as harder evidence than a free-memory level, because it is a thing that
+happened rather than a projection. That description is accurate. It still does not
+support the claim it was attached to, which was about the present. Sampling the
+rate instead:
+
+    pages output/sec   mean 0.0/s   max 0.0/s
+    page writes/sec    mean 0.0/s   max 0.0/s
+
+Nothing is being paged out at all. The 11.6 GB is a high-water mark from earlier —
+most likely this router's own 21.6 GB model loads — not evidence of current
+pressure. A neighbouring workload's cumulative swap counters told the same story
+and its rate was likewise zero.
+
+This one cannot be caught by checking whether the number is right, because it is
+right. It is caught by asking what question the number answers. Same family as
+reading GPU utilisation during a CPU-bound stage: a correct answer to something
+other than what was asked.
+
+For memory pressure, sample the rate over an interval. For anything cumulative, ask
+whether it describes now or ever.
+
