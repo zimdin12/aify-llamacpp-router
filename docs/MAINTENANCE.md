@@ -395,7 +395,7 @@ All on Qwen3.8-27B RVN, 4090, q4_0 KV, draft-mtp.
 
 | lever | result | verdict |
 |---|---|---|
-| gigatoken pre-tokenization | cache-hit turns 7-13% faster, growing with context | keep on |
+| gigatoken pre-tokenization | a fixed per-request saving, NOT a percentage — the 7-13% figure is an artifact of the harness's 24-token generation; true ms unmeasured, see below | keep on |
 | KV `q4_0` vs quality | **5/5 needle recall at 50k AND 120k tokens** | q4_0 is free context |
 | `--batch-size` 512 / 2048 / 4096 | 2774 / 2812 / 2793 tok/s prefill | no effect, leave it |
 | `--spec-draft-n-max` 3 / 6 / 10 | 77 / 64 / 21 tok/s decode | **keep the default 3** |
@@ -689,4 +689,14 @@ constant biasing a ratio toward 1, which always argues for "no effect".
 
 This is why the gain looks disappointing in benchmarks and matters most in exactly
 the workload it was built for: many short turns over a long, cached prompt.
+
+**The correct figure is not yet measured.** The harness only ever recorded
+end-to-end request time, so the tokenization term was never isolated. Back-solving
+from the 7-13% against a reconstructed constant lands somewhere near 17-33 ms, but
+that constant was rebuilt after the fact from a run on a different model at a
+different decode speed — a derivation, not a measurement, and quoting it would
+repeat the original error in a new costume. To state this properly,
+`ab_pretokenize.py` needs to time tokenization directly rather than timing the
+whole request. Until then the honest claim is: the percentage is uninterpretable
+without its generation length, and the millisecond figure is unknown.
 
