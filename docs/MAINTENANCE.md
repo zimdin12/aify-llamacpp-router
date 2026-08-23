@@ -716,3 +716,23 @@ that misreading was a killed run and days spent hunting a bug that did not exist
 Before trusting any reading, ask which stage is executing and whether the instrument
 measures that stage's bottleneck.
 
+### A fit with no degrees of freedom explains nothing
+
+Two free parameters solved from two data points reproduce those two points exactly.
+That is arithmetic, not evidence — the model cannot disagree with the measurements
+that determined it, so its agreement there carries no information. Check any fit
+against points it did not see; if there are none, it has not been tested.
+
+Seen next door on a four-arm sweep: a two-parameter cost model solved from the two
+largest arms showed residuals of 0.0s and 0.2s there, and 19.8% and 10.4% on the
+two arms it had never been shown — well outside the ~5% run-to-run noise. The
+headline conclusion (no performance cliff) survived; the stronger claim it was
+paired with (the cost is fully explained by one term, with nothing unaccounted for)
+did not.
+
+Two claims of different strength ride together easily here. "No cliff at this
+setting" needs only the measurements. "The cost decomposes as X plus Y" needs a fit
+with something left over to be wrong about. Separate them before reporting, and
+when a decomposition matters, pick the next sample where the candidate models
+diverge most rather than where they already agree.
+
