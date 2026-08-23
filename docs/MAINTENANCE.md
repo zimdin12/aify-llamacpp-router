@@ -700,3 +700,19 @@ repeat the original error in a new costume. To state this properly,
 whole request. Until then the honest claim is: the percentage is uninterpretable
 without its generation length, and the millisecond figure is unknown.
 
+### A correct instrument pointed at the wrong phase
+
+Worth naming separately from a broken instrument, because it is harder to spot: a
+GPU utilisation reading during a CPU-bound stage is accurate, current, and about
+something other than the question being asked. Nothing is malfunctioning and the
+number is not stale — it is simply an answer to a different question, which is why
+re-reading it more carefully never helps.
+
+Measured next door: a job whose log was frozen, whose progress bar sat at 0%, and
+whose GPU read 2-3% was saturating 8.4 CPU cores and growing RSS by 305 MB in
+twenty seconds. Every instinctive instrument said dead. It was working. The cost of
+that misreading was a killed run and days spent hunting a bug that did not exist.
+
+Before trusting any reading, ask which stage is executing and whether the instrument
+measures that stage's bottleneck.
+
