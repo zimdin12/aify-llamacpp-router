@@ -650,3 +650,11 @@ middle of the gap. Deriving it from the highest observed value of the noisy side
 turns a measurement with a shelf life into a constant, which is the same mistake as
 recording a desktop baseline and reusing it tomorrow.
 
+A corollary on naming: the constant above was originally called `DESKTOP_MAX`,
+because it started life as the largest desktop reading observed. After the value
+was corrected to a mid-gap threshold the name kept asserting the old idea, and a
+message built from it read "above the 12000 MiB the desktop has ever accounted
+for" — which is simply false. Fixing a number does not fix a name that encodes the
+reasoning behind the old one, and the name goes on making the claim to everyone who
+reads it afterwards.
+
