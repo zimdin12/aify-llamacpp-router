@@ -798,3 +798,22 @@ So the practical form is not "build better instruments". It is: state what a
 reading supports separately from what you believe, and get the gap between them
 looked at by someone who does not want the result.
 
+### The instrument was right and the reader was wrong about the units
+
+Distinct from every other failure recorded here, and it produced the most specific
+false conclusion of any of them.
+
+A duration field read 83. The reader took it as minutes; the script emitted
+seconds. Nothing was broken, stale, unvalidated, or pointed at the wrong phase —
+the instrument was correct and current, and the arithmetic done on it was correct
+too. It still yielded a confident, wrong, actionable conclusion, and it went
+unquestioned because it agreed with a hypothesis already in play.
+
+That is the aggravating factor worth remembering: a misread number that contradicts
+your expectation gets checked, and one that confirms it does not.
+
+The guard is cheap and removes the class outright: make readings self-describing.
+Emit `116s`, not `116`. Emit `23561 MiB`, not `23561`. It is a smaller change than
+any of the controls above and it defends against the one failure a control cannot,
+because the artifact under test is behaving perfectly.
+
