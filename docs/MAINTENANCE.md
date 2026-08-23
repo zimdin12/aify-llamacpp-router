@@ -631,3 +631,22 @@ absence of evidence, not evidence of absence. Confirm the signal moves during a
 known-good run before trusting it to report a bad one. This is the same error as
 the Shared Usage counter above: readable is not the same as discriminating.
 
+### Put a threshold in the middle of the gap, not next to the noisy end
+
+Distinguishing "a model is loaded" from "the desktop is busy" has ~20 GB of
+separation to work with:
+
+    desktop alone, observed max :   3751 MiB
+    loaded total, measured      :  23561 MiB
+
+A threshold at 4500 spends all but 749 MiB of that margin sitting next to the
+number that moves — and 3751 is not a ceiling, only the highest reading anyone has
+happened to take. Anything from roughly 6000 to 19000 has identical sensitivity;
+12000 sits 8 GB clear of the desktop and 11 GB clear of a loaded model, so neither
+side drifting changes the answer.
+
+The general rule: when the two states are far apart, the threshold belongs in the
+middle of the gap. Deriving it from the highest observed value of the noisy side
+turns a measurement with a shelf life into a constant, which is the same mistake as
+recording a desktop baseline and reusing it tomorrow.
+
