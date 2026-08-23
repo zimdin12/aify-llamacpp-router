@@ -658,3 +658,18 @@ for" — which is simply false. Fixing a number does not fix a name that encodes
 reasoning behind the old one, and the name goes on making the claim to everyone who
 reads it afterwards.
 
+### A large constant inside a measurement hides the cliff
+
+When you sweep an axis and compare ratios, any fixed cost bundled into the timing
+turns the ratio from T2/T1 into (C+T2)/(C+T1), which tends toward 1 as C grows. A
+big enough constant does not merely add noise — it systematically compresses the
+discontinuity you are looking for, in the direction that reads as "no cliff found".
+Isolate the stage under test before comparing ratios.
+
+But the isolation then needs its own control. Removing a confound can also remove
+the effect: if the axis you are sweeping no longer reaches what you are timing,
+every arm returns the same number and that reads as a clean null. Before trusting a
+flat result, confirm the extreme arms differ. A sweep that cannot produce a
+difference cannot demonstrate the absence of one — the same reason a probe that
+cannot return ABSENT cannot return PRESENT.
+
