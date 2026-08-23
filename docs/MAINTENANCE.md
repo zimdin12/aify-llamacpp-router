@@ -673,3 +673,20 @@ flat result, confirm the extreme arms differ. A sweep that cannot produce a
 difference cannot demonstrate the absence of one — the same reason a probe that
 cannot return ABSENT cannot return PRESENT.
 
+### The gigatoken figure is a fixed saving, not a percentage
+
+`scripts/ab_pretokenize.py` times whole HTTP requests, so each sample is
+`constant + tokenization`, where the constant is HTTP, routing and a fixed 24-token
+generation. Pre-tokenization removes time from the tokenization term only, and that
+term depends on prompt length, not on how long the answer is.
+
+So the headline "7-13% on cache-hit turns" is a property of the 24-token generation
+used in the harness as much as of the optimisation. The same absolute saving reads
+as a large percentage on a short tool-call round trip and a negligible one on a
+long generation, because the denominator moved and the numerator did not. Quote the
+saving in milliseconds at a stated prompt size; a percentage here is an additive
+constant biasing a ratio toward 1, which always argues for "no effect".
+
+This is why the gain looks disappointing in benchmarks and matters most in exactly
+the workload it was built for: many short turns over a long, cached prompt.
+
