@@ -80,8 +80,22 @@ class ModelRegistry:
         logger.info(f"Registered {len(loaded)} models: {loaded}")
         return loaded
 
-    def sync_configs_to_data_volume(self):
-        """Copy model catalog JSONs into the shared data volume so sub-containers can read them."""
+    def sync_configs_to_data_volume(self) -> dict[str, str]:
+        """
+        Copy model catalogs onto the shared volume, and verify they landed.
+
+        Returns {filename: sha256} read back FROM THE VOLUME -- not from the repo.
+        That distinction is the whole point: the sub-container builds its launch
+        arguments from the volume copy, so hashing the repo copy certifies a file
+        the operation never reads. A stale volume once left a model serving at
+        262144 context for half an hour after the repo had been set to 196608,
+        while the config-drift check compared repo against repo and agreed.
+
+        Raises on failure. This used to log and return normally, which made a
+        failed sync indistinguishable from a successful one -- the container then
+        started from whatever the volume happened to hold, with nothing anywhere
+        reporting a problem.
+        """
         import docker
         import io
         import tarfile
@@ -112,18 +126,60 @@ class ModelRegistry:
         try:
             container = client.containers.run(
                 "busybox:latest",
-                command="sleep 5",
+                command="sleep 60",  # must outlive put_archive + chmod + read-back
                 volumes={volume_name: {"bind": "/data", "mode": "rw"}},
                 remove=False,
                 detach=True,
             )
             container.put_archive("/data", buf)
             container.exec_run("chmod -R 777 /data/models")
+
+            # Read back what is actually on the volume. Writing without checking
+            # leaves the one failure mode that matters undetected.
+            written = self._read_back_hashes(container, [f.name for f in config_files])
             container.stop()
             container.remove(force=True)
-            logger.info(f"Synced {len(config_files)} model configs to volume '{volume_name}'")
         except Exception as e:
             logger.error(f"Failed to sync configs to data volume: {e}")
+            raise
+
+        expected = {
+            f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in config_files
+        }
+        drifted = [n for n, h in expected.items() if written.get(n) != h]
+        if drifted:
+            raise RuntimeError(
+                f"Catalogs did not land on volume '{volume_name}': {drifted}. "
+                "Sub-containers would start from a stale config."
+            )
+        logger.info(f"Synced and verified {len(config_files)} model configs to volume '{volume_name}'")
+        return written
+
+    @staticmethod
+    def _read_back_hashes(container, names: list[str]) -> dict[str, str]:
+        """Hash each catalog as it now exists on the volume."""
+        import io as _io
+        import tarfile as _tarfile
+
+        # One archive per catalog, never the directory. /data/models also holds the
+        # GGUF weights -- tens of gigabytes -- and asking for the directory streams
+        # all of it through the Docker API to read a few hundred bytes of JSON. That
+        # hung router startup hard enough to look like a crash loop.
+        out: dict[str, str] = {}
+        for name in names:
+            try:
+                stream, _ = container.get_archive(f"/data/models/{name}")
+            except Exception:
+                continue  # absent from the volume; caller's comparison will fail
+            raw = _io.BytesIO(b"".join(stream))
+            with _tarfile.open(fileobj=raw, mode="r") as tar:
+                for member in tar.getmembers():
+                    if not member.isfile():
+                        continue
+                    fh = tar.extractfile(member)
+                    if fh is not None:
+                        out[name] = hashlib.sha256(fh.read()).hexdigest()
+        return out
 
     def _register_model(self, name: str):
         """Register a model from catalog config."""

@@ -42,7 +42,13 @@ async def lifespan(app: FastAPI):
     from service.model_registry import ModelRegistry
     registry = ModelRegistry(config.config_dir)
     loaded_models = registry.load_models_from_env()
-    registry.sync_configs_to_data_volume()
+    try:
+        registry.sync_configs_to_data_volume()
+    except Exception as e:
+        # Not fatal at boot: refusing to start means no /health, no /api/ps, and no
+        # way to even ask what is wrong. The on-demand start path re-syncs and DOES
+        # fail closed, so a stale catalog still cannot reach a sub-container.
+        logger.error(f"Startup catalog sync failed (continuing; per-request sync will retry): {e}")
     app.state.model_registry = registry
 
     # Optional gigatoken pre-tokenization (opt-in per model via "pretokenize")

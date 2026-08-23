@@ -111,7 +111,13 @@ async def _ensure_model_running(request: Request, model_name: str):
         try:
             registry.sync_configs_to_data_volume()
         except Exception as e:
-            logger.warning(f"Could not re-sync model configs before start: {e}")
+            # Fail closed. Starting anyway means the sub-container builds its launch
+            # arguments from whatever stale catalog the volume still holds, and every
+            # downstream check agrees with itself because they all read the repo copy.
+            # A 503 the caller can retry beats a model silently serving the wrong
+            # context size.
+            logger.error(f"Refusing to start '{model_name}': catalog sync failed: {e}")
+            raise HTTPException(503, f"Model config sync failed, not starting '{model_name}': {e}")
         logger.info(f"On-demand start for model '{model_name}' (container {entry.container_name})")
         await manager.start_container(entry.container_name)
 
