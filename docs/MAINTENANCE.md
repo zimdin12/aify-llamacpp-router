@@ -122,7 +122,9 @@ returning exactly `local_dir/filename` — that is the caching check in
 
 llama.cpp re-tokenizes the whole prompt on every request, including cache hits, at
 roughly 3 MB/s. The router tokenizes with gigatoken instead and hands over token
-IDs. Measured on a 4090, qwen3.6-35B, cache-hit turn at 55k tokens: **256ms → 145ms**.
+IDs. An early figure of 256ms → 145ms at 55k tokens is NOT trustworthy: it was
+measured against a warm cache (see the trap below) and its harness never isolated
+the tokenization term. Use the call-site timing instead.
 
 It turns itself on, per model, when **all** of these hold:
 

@@ -11,7 +11,7 @@ corpora — see [docs/MAINTENANCE.md](docs/MAINTENANCE.md#traps) for why that ma
 
 | Area | Change | Impact |
 |---|---|---|
-| **Speed** | Pre-tokenize with [gigatoken](https://github.com/marcelroed/gigatoken) and hand llama-server token IDs, instead of letting it re-tokenize every request | Cache-hit turn at 55k tokens: **256ms → 145ms (−43%)**. Scales linearly with context |
+| **Speed** | Pre-tokenize with [gigatoken](https://github.com/marcelroed/gigatoken) and hand llama-server token IDs, instead of letting it re-tokenize every request | Removes a fixed per-request cost that grows with prompt length. The saving is a duration, not a percentage — see docs/MAINTENANCE.md |
 | | Chat fast path: `/apply-template` → gigatoken → `/completion`, model's own Jinja template preserved | Applies to plain long-context chat; tool-calling requests keep the normal path |
 | | Embeddings pre-tokenized on `/v1/embeddings` and `/api/embeddings` | ~3-4% — embeddings are bound by a ~1.9ms/sequence floor, not tokenization |
 | | Skip the fast path below `PRETOKENIZE_MIN_CHARS` (1024) | Measured break-even; below it the template round trip costs what it saves |
@@ -193,7 +193,13 @@ cache hits. At long context that dominates the turn. The router can tokenize wit
 [gigatoken](https://github.com/marcelroed/gigatoken) instead (~245x faster, identical
 token IDs) and hand llama-server token IDs directly.
 
-Measured on a 4090, qwen3.6-35B at 55k tokens, cache-hit turn: **256ms → 145ms (-43%)**.
+The saving is a fixed per-request duration that grows with prompt length, not a
+percentage. An early figure here read 256ms → 145ms (-43%) on qwen3.6-35B at 55k
+tokens; that arm reused the previous arm's cached prefix, and the same trap is
+recorded in docs/MAINTENANCE.md as 44% where the honest number was 3%. The
+current harness times whole HTTP requests, so it has never isolated the
+tokenization term either. Tokenization is now timed at the call site and logged
+with its token count; quote that, at a stated prompt size.
 
 **Nothing to enable.** On a model's first sizeable request the router checks its
 tokenizer against that running model's own `/tokenize`, across samples covering byte
