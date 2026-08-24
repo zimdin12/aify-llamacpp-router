@@ -927,3 +927,40 @@ Qwen3.5/3.8's interleaved-mRoPE makes `get_can_shift()` return false regardless.
 Removing the projector would not recover it. Do not spend time here.
 
 **`--defrag-thold` is deprecated** in b10524; guides recommending it are stale.
+
+### Measure the same thing twice before believing a small difference
+
+The batch-size sweep ran 512, 2048, then 512 again. The repeat is the only reason
+the result is trustworthy:
+
+    batch 512        92.38s
+    batch 2048       90.17s
+    batch 512 again  94.52s
+
+Same configuration, 2.14s apart. Against that, 2048's 3.3s margin is noise. With a
+single 512 arm, 92.38 versus 90.17 reads as a clean 2.5% win and gets written up as
+one — the analysis would have been identical and the conclusion wrong.
+
+This is not a more careful reading of the numbers. It is a different measurement,
+and no amount of care substitutes for it. Any claimed effect smaller than roughly
+twice the repeat spread is unsupported, and you cannot know the repeat spread
+without repeating something.
+
+Related trap: deriving a noise estimate from two arms at *different* settings mixes
+run-to-run variance with whatever the swept axis actually does between them, then
+uses that figure to judge residuals of a fit built on the same points. Repeat one
+setting to get an independent variance term.
+
+### A correct operation with an unwatched side effect
+
+Every failure above is a reading that misled. This one is not: next door, a script
+built by copying another and substituting a value would have measured its arm
+correctly, reported a valid number, and then silently restored a production setting
+to the old value — because the substitution hit both the value under test and the
+value the script resets to on exit. The run succeeds, the result is sound, and the
+system is quietly left somewhere else.
+
+Nothing would have been in an error state, so no check on the output would have
+caught it. It was caught by printing what the script would DO before launching,
+rather than reading what it REPORTED afterwards.
+
