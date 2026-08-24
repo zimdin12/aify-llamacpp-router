@@ -61,7 +61,13 @@ async def _ensure_model_running(request: Request, model_name: str):
             logger.error(f"Refusing to start '{model_name}': catalog sync failed: {e}")
             raise HTTPException(503, f"Model config sync failed, not starting '{model_name}': {e}")
         logger.info(f"On-demand start for model '{model_name}' (container {entry.container_name})")
-        await manager.start_container(entry.container_name)
+        try:
+            await manager.start_container(entry.container_name)
+        except RuntimeError as e:
+            # Admission refused. 503 with the reason, not a bare 500: the caller can
+            # act on "the card is full and X is holding it" and cannot act on
+            # "Internal Server Error".
+            raise HTTPException(503, str(e))
 
 
 async def _resolve_model_url(request: Request, model_name: Optional[str] = None) -> str:

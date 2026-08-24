@@ -241,12 +241,55 @@ class ContainerManager:
             return False
         return current != expected
 
+    async def _admit_or_evict(self, name: str, defn) -> None:
+        """
+        Refuse to start a model the card cannot hold, evicting idle ones first.
+
+        Gated here rather than in the routers because this is the single place
+        every path funnels through -- the on-demand start, the container API and
+        any future caller. An over-committed GPU does not raise; it pages to host
+        and runs several times slower with nothing reporting a problem, so the
+        only defence is not starting in the first place.
+        """
+        from service.containers.vram_budget import VramBudget
+
+        budget = VramBudget.from_env()
+        if not budget.enabled or defn.vram_mib <= 0:
+            return
+
+        resident, evictable = {}, set()
+        for other, state in self.states.items():
+            if other == name or state.status != ContainerStatus.RUNNING:
+                continue
+            mib = getattr(self.definitions.get(other), "vram_mib", 0)
+            if mib <= 0:
+                continue
+            resident[other] = mib
+            # Never evict something mid-request: that swaps a silent slowdown for
+            # a dropped connection, which is not a trade worth making.
+            if state.in_flight == 0:
+                evictable.add(other)
+
+        decision = budget.admit(name, defn.vram_mib, resident, evictable)
+        if not decision.ok:
+            logger.error(f"Refusing to start '{name}': {decision.reason}")
+            raise RuntimeError(decision.reason)
+
+        for victim in decision.evict:
+            logger.info(
+                f"Evicting '{victim}' to make room for '{name}' "
+                f"({resident[victim]} MiB freed)"
+            )
+            await self.stop_container(victim)
+
     async def start_container(self, name: str) -> ContainerState:
         """Start a container. Handles sharing, GPU allocation, Docker API, health checks."""
         if name not in self.definitions:
             raise ValueError(f"Unknown container: {name}")
 
         defn = self.definitions[name]
+
+        await self._admit_or_evict(name, defn)
 
         # If shared, redirect to the target container
         if defn.shared_with:

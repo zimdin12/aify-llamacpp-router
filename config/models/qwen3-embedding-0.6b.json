@@ -8,5 +8,6 @@
   "type": "embedding",
   "embedding_dims": 1024,
   "idle_timeout_seconds": 86400,
-  "auto_start": false
+  "auto_start": false,
+  "vram_mib": 4954
 }

@@ -43,5 +43,6 @@
     "4096"
   ],
   "mmproj_filename": "mmproj-Qwen3.8-27B-Q8_0.gguf",
-  "n_batch": 2048
+  "n_batch": 2048,
+  "vram_mib": 21828
 }

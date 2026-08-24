@@ -24,6 +24,11 @@ services:
       - SERVICE_PORT=11434
       - DATA_DIR=/data
       - MODELS=${MODELS:-glm-4.7-flash,qwen3-embedding-0.6b}
+      # Admission control. Without GPU_TOTAL_MIB the router will start a second
+      # model onto a card the first has nearly filled -- which does not fail, it
+      # pages to host and runs several times slower with no error.
+      - GPU_TOTAL_MIB=${GPU_TOTAL_MIB:-0}
+      - GPU_RESERVE_MIB=${GPU_RESERVE_MIB:-2048}
     deploy:
       resources:
         limits:

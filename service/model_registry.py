@@ -279,6 +279,7 @@ class ModelRegistry:
                     ).hexdigest()[:16]
                 },
                 idle_timeout_seconds=catalog.get("idle_timeout_seconds", 600),
+                vram_mib=int(catalog.get("vram_mib", 0)),
                 startup_timeout_seconds=3600,  # model download can take 30+ min for large models
                 auto_start=catalog.get("auto_start", False),
                 group="inference",

@@ -998,3 +998,40 @@ errored; the string simply outlives its context and gets quoted later by someone
 who never saw the bands. Gate the rule on the arm it belongs to and print "no rule
 registered" otherwise.
 
+
+### VRAM admission control
+
+The router used to have an allocator that never ran: `GPUAllocator.can_allocate()`
+returns immediately unless `gpu.device_ids` is set, and `ModelRegistry` never set
+it. So nothing stopped a second model loading onto a card the first had nearly
+filled — the exact scenario that produces a silent 3-4x slowdown with no error.
+
+`VramBudget` replaces it, and is deliberately **accounting, not measurement**. The
+router container has no GPU visibility at all (no nvidia-smi, no pynvml), but more
+importantly free VRAM is the wrong instrument: measured here, a context that fits
+reports 700 MiB free at full speed while one that does NOT fit reports 878 MiB free
+at a third of the speed. A guard reading free memory waves through the case it
+exists to stop.
+
+Declare `vram_mib` per model in the catalog, measured once:
+
+| model | context | vram_mib |
+|---|---|---|
+| qwen3.8-27b-rvn | 204800 + Q8 projector | 21828 |
+| qwen3-embedding-0.6b | 32768 | 4954 |
+
+Configure with `GPU_TOTAL_MIB` (0 disables the guard entirely) and
+`GPU_RESERVE_MIB`. Gated inside `ContainerManager.start_container`, the single
+choke point every path funnels through. Idle models are evicted largest-first to
+make room; anything with `in_flight > 0` is never evicted, because freeing memory
+by killing a live generation trades a silent slowdown for a dropped connection.
+Refusal surfaces as a 503 carrying the reason, not a bare 500.
+
+**Know what it does not do.** The chat model is 21828 MiB of a 24564 MiB card —
+88.9% — so any reserve above roughly 2700 makes the model itself unschedulable,
+while the Windows desktop alone has been measured between 1957 and 3751 MiB. The
+guard reliably prevents a *second model* over-committing the card. It cannot
+protect against desktop or neighbouring-workload contention, and raising the
+reserve does not fix that, it just refuses to run the model at all. Models with no
+declared `vram_mib` are admitted rather than blocked: refusing unmeasured models
+would take the router down the first time one is added.

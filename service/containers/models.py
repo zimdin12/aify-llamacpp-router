@@ -49,6 +49,7 @@ class ContainerDefinition(BaseModel):
     resources: ResourceConfig = Field(default_factory=ResourceConfig)
     health_check: HealthCheckConfig = Field(default_factory=HealthCheckConfig)
     idle_timeout_seconds: int = Field(300, description="Auto-stop after N seconds idle. 0 = never")
+    vram_mib: int = Field(0, description="Measured resident VRAM. 0 = unmeasured, not gated")
     startup_timeout_seconds: int = 120
     auto_start: bool = False
     labels: dict[str, str] = Field(default_factory=dict)
