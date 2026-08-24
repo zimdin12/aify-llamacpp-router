@@ -964,3 +964,37 @@ Nothing would have been in an error state, so no check on the output would have
 caught it. It was caught by printing what the script would DO before launching,
 rather than reading what it REPORTED afterwards.
 
+### Alternating residual signs are not evidence of anything
+
+Retracting a claim made in this document's own spirit and against its own rules.
+
+Fitting four points and seeing residuals of +32.4 / -3.6 / -38.1 / +9.2, I called
+the alternating signs "the signature of a slightly wrong shape rather than noise".
+A repeat measurement of one setting later put the run-to-run floor at 62.2s. Every
+one of those residuals is inside it. There was no shape evidence and no variance
+term bounding them when the claim was made.
+
+The alternating pattern is the trap. Four residuals landing +/-/-/+ feels like
+structure, is one of the most likely sign patterns random noise produces, and
+arrives with a plausible mechanism already attached — "slightly wrong exponent"
+explains it beautifully, and so does nothing at all. That is pattern-matching
+wearing arithmetic's clothes, and it is more convincing than a plain guess.
+
+A residual means nothing until something bounds it. Get the variance term first, by
+repeating a setting; residuals smaller than it are not findings regardless of how
+they are arranged.
+
+Note what the retraction bought: the flat region it was fitted to got *stronger*.
+It had rested on a fit whose noise estimate came from the same points; it now rests
+on an independently measured floor.
+
+### A pre-registered rule is valid only for the arm it was registered for
+
+A script that computes the verdict from committed thresholds is the right design —
+until it prints a verdict for an arm the thresholds were never registered against.
+Next door, bands pre-registered for one setting were applied blindly to a different
+one and emitted a confident, meaningless verdict into the results file. Nothing
+errored; the string simply outlives its context and gets quoted later by someone
+who never saw the bands. Gate the rule on the arm it belongs to and print "no rule
+registered" otherwise.
+
