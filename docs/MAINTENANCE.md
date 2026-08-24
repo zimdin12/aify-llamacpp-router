@@ -462,7 +462,7 @@ Recorded so they are not re-chased.
 | claim | source | result here |
 |---|---|---|
 | `--spec-draft-n-max 2` beats 3 on 24GB | community + RVN card | **not reproducible.** First run 79.0 vs 68.4; repeat gave 70.0/75.5 vs 71.3/73.3 — tied. n-max 1 is worse (67-68). Run-to-run variance is ~±5 tok/s, so differences under ~10% need repeats |
-| decode collapses within one long generation | [#27444](https://github.com/ggml-org/llama.cpp/issues/27444) | **not reproduced.** 59.3 / 57.3 / 57.1 tok/s at 500 / 2000 / 6000 tokens. Reported on RTX 5090 at b10431+; we are on b10133 |
+| decode collapses within one long generation | [#27444](https://github.com/ggml-org/llama.cpp/issues/27444) | **not reproduced.** 59.3 / 57.3 / 57.1 tok/s at 500 / 2000 / 6000 tokens. Reported on RTX 5090 at b10431+; we are on b10524 |
 | MTP repetition loop after long-then-short prompt | [#27296](https://github.com/ggml-org/llama.cpp/issues/27296) | **not reproduced** over 3 cycles with a 40k-token prompt followed by a short one |
 | quantized draft KV frees VRAM | draft KV defaults to F16 | **no measurable gain** — the MTP head is one layer, so its KV is negligible (22147 vs 22304 MiB) |
 
@@ -894,3 +894,36 @@ picked before you know the curve's shape encodes a guess about where the answer 
 sweep until consecutive arms agree with each other instead, and let the flat region
 define itself.
 
+
+### Measured: server flags that were worth testing, and what they gave
+
+40k-word corpus, unique filler per arm, three separate metrics, repeat control on
+the baseline. Same mesh of settings otherwise (IQ4_XS + Q8 projector @ 204800).
+
+| arm | cold prefill | cached turn | edited middle |
+|---|---|---|---|
+| batch 512 | 92.38s | 1.92s | 94.87s |
+| batch 2048 | 90.17s | 2.05s | 93.22s |
+| batch 512 (repeat) | 94.52s | 1.92s | 96.85s |
+
+**`--batch-size`: keep 2048, but it is not the win it looked like.** The two 512
+arms differ by 2.14s between themselves; 2048's margin is 3.3s. That is barely
+above the noise floor, not the large gain a 4x batch on a 150k-token ingest
+suggested. VRAM is identical (23450 MiB either way) and decode is marginally
+better, so it is free — take it, but do not expect anything.
+
+**The real finding is the third column.** An edited prefix costs a FULL re-prefill:
+94.9s against 1.9s for an append-only turn, with `cached_tokens` dropping from
+152313 to 30. Appending to a conversation is essentially free; changing anything
+before the end costs the whole prompt again. For an agent this is the dominant
+cost model, and it means compaction — which rewrites history — should be rare and
+substantial rather than frequent and small.
+
+**`--cache-reuse` is not available on this model, at any setting.** It is the flag
+that would fix exactly the edited-middle case. Two independent locks: llama.cpp
+disables it whenever a multimodal projector is loaded (`cache_reuse is not
+supported by multimodal, it will be disabled`, logged at load, no error), and
+Qwen3.5/3.8's interleaved-mRoPE makes `get_can_shift()` return false regardless.
+Removing the projector would not recover it. Do not spend time here.
+
+**`--defrag-thold` is deprecated** in b10524; guides recommending it are stale.
