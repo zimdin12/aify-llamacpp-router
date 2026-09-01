@@ -3,10 +3,10 @@
   "filename": "RVN-IQ4_XS-multilingual-mtp.gguf",
   "mmproj_repo": "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF",
   "tokenizer_repo": "Qwen/Qwen3.8-27B",
-  "context_length": 204800,
+  "context_length": 184320,
   "gpu_layers": -1,
   "chat_format": null,
-  "description": "Qwen3.8-27B RVN Heretic-abliterated (double-refined ARA; 0/10 refusals measured on this quant) on the MULTILINGUAL imatrix, with vision. 204800 is the largest context that holds FULL decode speed with the projector attached: 125 tok/s here vs 126 at 196608, but 98 at 208896 and 81 at 212992. Speed degrades before memory does - +8% context past this costs -36% decode while VRAM moves 46 MiB. Do not enable DRY. See docs/MAINTENANCE.md.",
+  "description": "Qwen3.8-27B RVN Heretic-abliterated (double-refined ARA; 0/10 refusals measured on this quant) on the MULTILINGUAL imatrix, with vision. 184320 measured at 115 tok/s with 21268 MiB resident, leaving ~3.3 GB for the desktop. 204800 also measures clean when the desktop is light (~1.6 GB) and SPILLS to ~50 tok/s when it is not (~2.6 GB) -- the margin there is smaller than the desktop swings, so it is not a safe default. Do not enable DRY. See docs/MAINTENANCE.md.",
   "type": "chat",
   "embedding_dims": null,
   "extra_args": [
@@ -44,5 +44,5 @@
   ],
   "mmproj_filename": "mmproj-Qwen3.8-27B-Q8_0.gguf",
   "n_batch": 2048,
-  "vram_mib": 21828
+  "vram_mib": 21268
 }
