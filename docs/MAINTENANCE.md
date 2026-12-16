@@ -1053,3 +1053,47 @@ protect against desktop or neighbouring-workload contention, and raising the
 reserve does not fix that, it just refuses to run the model at all. Models with no
 declared `vram_mib` are admitted rather than blocked: refusing unmeasured models
 would take the router down the first time one is added.
+
+## Measured: Qwen4-35B-A3B on the 4090 (2026-12-16, llama.cpp b13326)
+
+Shipped: ISTA GSQ-RCO IQ3_XXS, 700000 ctx (Claude Code compacts at 650k), q4_0 KV,
+vision via ggml-org's Q8_0 projector, `--load-mode dio`, no speculative decoding.
+21060 MiB on the card, about 2.2 GB left for the desktop, no spill (shared GPU memory
+at its 1.3 GB idle level).
+
+| measured | result |
+|---|---|
+| decode, code / prose / edit (greedy, thinking off) | 142-156 tok/s across runs (drift between container starts is ~10%, so repeat before comparing) |
+| prefill | 5,486 tok/s at 130k; 3,862 tok/s at 521k (135 s cold) |
+| recall, 3 needles + an absent-key control | 3/3 at 128k and at 521k |
+| tools, SSE call + tool-result round-trip | pass |
+| vision (solid colour, left/right halves, 4x4 grid count/position) | pass on the Q8_0 projector |
+| `/v1/completions` logprobs=20 | 20 entries, correct letter dominant |
+| thinking loops, English, low and high effort | none in 6/6; Estonian over-deliberates and its Estonian is weak (quant/model, not a flag) |
+
+**`--load-mode dio` is the commit fix for loading.** The default mmap load leaves the
+whole model file in the VM page cache (~16 GB charged to Windows commit, see the trap
+above); dio streams it through four 1 MB pinned buffers. The n-gram table is still
+mapped and read lazily -- the loader maps lazy tensors whatever the load mode
+(`src/llama-model-loader.cpp:1594`). Load peak went from ~37 GB of commit to ~26 GB,
+and the model is on the GPU in ~7 s.
+
+**MTP drafting does not fit at 700k with vision.** `--spec-type draft-mtp
+--spec-draft-n-max 1` is +36% code / +13% prose / +38% edit at 524k (209/176/212 tok/s,
+96-98% acceptance on code). At 700k it spills or `--fit` pushes weights to host memory,
+and decode falls to 55-75 tok/s. Where the memory goes, from `-lv 4`:
+- the draft context's KV ignores `--cache-type-k/v` and is f16 unless you pass
+  `--spec-draft-type-k/-v` (1.28 GB f16 vs 0.48 GB q4_0 at 524k);
+- its compute buffer scales with context, not ubatch: 512 MiB at 524k, ~1.4 GB at 700k
+  even with `--spec-draft-n-ubatch 64`;
+- the main compute buffer is 1.25 GB at 524k and 1.6 GB at 700k (`-ub 256` saved only ~130 MiB).
+Depth >= 2 also has an open CUDA crash (#33673). Revisit MTP if the context target drops
+to ~524k or vision moves to a separate entry.
+
+**ngram-simple: rejected.** +26% on edits but -8% on fresh code with `--spec-ngram-simple-min-hits 2`
+(-17% at the default min-hits 1), and stacking it on MTP cost 16% of MTP's code speed.
+
+Unchanged from the defaults on purpose: thinking-mode sampling from the model card
+(temp 1.0, top-p 0.95, top-k 20, min-p 0) -- temperature does take effect on this build,
+despite upstream #34230; presence penalty 0, because penalties damage code (see DRY above);
+`--reasoning-budget 32768` with a message, as a runaway stop only.
