@@ -213,6 +213,24 @@ was *slower*).
   chunks with HTTP 400 rather than truncating. Raising it costs roughly 2x bulk
   throughput.
 
+### Trap: `docker stop` on a model container does not stick
+
+The health monitor still has the model marked RUNNING, counts the failed health
+checks, and once it looks idle it "restarts a hung container" -- measured: stopped at
+01:04:47, back up at 01:09:38 with its full VRAM. Stop the router first
+(`docker stop llamacpp-router-service`), then the model.
+
+### Trap: on this PC, VRAM in WSL costs Windows commit
+
+Measured 2026-12-16: VRAM used inside a WSL container is charged to Windows commit
+(as vmmemWSL private bytes) about 1:1 -- the embedding model took VRAM +4.7 GB and
+commit -4.0..-4.8 GB. A model load also leaves its file in the VM's page cache, charged
+the same way, and a container memory cap does not bound it. Qwen4-35B-A3B at 700k peaked
+at ~37 GB of commit (21.4 VRAM + ~16 cache) and drove commit free to 0.6 GB while
+Windows still showed 20 GB of RAM available. Read `Win32_OperatingSystem.FreeVirtualMemory`
+before a load, not free RAM, and drop the VM caches afterwards
+(`docker run --rm --privileged alpine sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'`).
+
 ---
 
 ## Measured: speculative decoding and MoE offload

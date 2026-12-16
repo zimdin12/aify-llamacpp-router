@@ -13,7 +13,7 @@ Controls, run every time:
   NEGATIVE: a request no tool can serve. Calling a tool anyway is a failure mode
             in its own right (an agent that always calls something).
 
-  python scripts/tool_accuracy.py --model qwen3.8-27b-rvn
+  python scripts/tool_accuracy.py --model qwen4-35b-a3b
 """
 import argparse
 import json
@@ -91,7 +91,7 @@ def call(model, prompt, think):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="qwen3.8-27b-rvn")
+    ap.add_argument("--model", default="qwen4-35b-a3b")
     ap.add_argument("--label", default="")
     ap.add_argument("--think", action="store_true", help="expect longer outputs (thinking on)")
     a = ap.parse_args()

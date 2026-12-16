@@ -15,7 +15,7 @@ import statistics
 import time
 import urllib.request
 
-MODEL_DEFAULT = "qwen3.8-27b-rvn"
+MODEL_DEFAULT = "qwen4-35b-a3b"
 VOCAB = ("the service shall validate each request against the declared schema and emit "
          "a structured audit record containing actor resource outcome and latency").split()
 

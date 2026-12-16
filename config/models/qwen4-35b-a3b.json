@@ -1,0 +1,41 @@
+{
+  "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+  "filename": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "split_sources": {
+    "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf": {
+      "filename": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    }
+  },
+  "mmproj_filename": "mmproj-Qwen4-35B-A3B-BF16.gguf",
+  "tokenizer_repo": "Qwen/Qwen4-35B-A3B",
+  "context_length": 700000,
+  "gpu_layers": -1,
+  "chat_format": null,
+  "description": "Qwen4-35B-A3B MoE (3B active), ISTA-DASLab GSQ-RCO IQ3_XXS (3.25 bpw, 14.03 GB of weights on the GPU; ISTA reports 100.2% of BF16 over AIME25/GPQA-D/LCB v6/TB 2.1/DeepSWE 1.1). Split 2 is the n-gram table, shared by every ISTA build, which llama.cpp reads from disk through mmap -- so keep mmap on (no --no-mmap). 700k context for coding agents; the q4_0 KV cache at 700k is about 3.8 GB. Needs llama.cpp b13326+ (qwen4exp).",
+  "type": "chat",
+  "embedding_dims": null,
+  "n_batch": 2048,
+  "extra_args": [
+    "-fa",
+    "on",
+    "--parallel",
+    "1",
+    "--cache-type-k",
+    "q4_0",
+    "--cache-type-v",
+    "q4_0",
+    "--jinja",
+    "--reasoning-budget",
+    "32768",
+    "--reasoning-budget-message",
+    "\n\nThinking time is up. Give the final answer now, using what you have.",
+    "--temp",
+    "1.0",
+    "--top-p",
+    "0.95",
+    "--top-k",
+    "20",
+    "--min-p",
+    "0.0"
+  ]
+}

@@ -21,7 +21,7 @@ one exception is the cached/edited arms, which are supposed to hit.
 import argparse, json, random, string, time, urllib.request
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--model", default="qwen3.8-27b-rvn")
+ap.add_argument("--model", default="qwen4-35b-a3b")
 ap.add_argument("--url", default="http://localhost:11434/v1/chat/completions")
 ap.add_argument("--label", required=True)
 ap.add_argument("--ctx-tokens", type=int, default=40000)

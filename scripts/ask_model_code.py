@@ -25,7 +25,7 @@ def extract_code(text):
     return text
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--model", default="qwen3.8-27b-rvn")
+ap.add_argument("--model", default="qwen4-35b-a3b")
 ap.add_argument("--task", type=int, required=True)
 ap.add_argument("--out", required=True)
 a = ap.parse_args()

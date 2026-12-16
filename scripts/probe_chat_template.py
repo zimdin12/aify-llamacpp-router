@@ -12,7 +12,7 @@ Run after changing the template or updating llama.cpp.
 """
 import json, urllib.request
 def call(msgs, tools=None, label=""):
-    b={"model":"qwen3.8-27b-rvn","messages":msgs,"max_tokens":24,"temperature":1.0}
+    b={"model":"qwen4-35b-a3b","messages":msgs,"max_tokens":24,"temperature":1.0}
     if tools: b["tools"]=tools
     r=urllib.request.Request("http://localhost:11434/v1/chat/completions",
         data=json.dumps(b).encode(),headers={"Content-Type":"application/json"})

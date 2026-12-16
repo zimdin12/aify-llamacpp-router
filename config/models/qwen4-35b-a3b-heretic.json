@@ -1,0 +1,37 @@
+{
+  "repo": "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF",
+  "filename": "Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "split_sources": {
+    "Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf": {
+      "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+      "filename": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    }
+  },
+  "tokenizer_repo": "Qwen/Qwen4-35B-A3B",
+  "context_length": 700000,
+  "gpu_layers": -1,
+  "chat_format": null,
+  "description": "Qwen4-35B-A3B Heretic v3 (OS-Software): uncensored by a Heretic edit of the projection tensors, experts untouched, on ISTA-DASLab's GSQ-RCO IQ3_XXS grid (same size as qwen4-35b-a3b). Publisher's numbers, measured on their UD-Q4_K_XL build, not this one: refusals 206/208 -> 2/208 (thinking off), 0/47 with thinking; MMLU 81.51% vs 81.58% stock (p=0.69). Their n-gram table is unchanged from stock, so this entry links ISTA's Q8_0 table (shared with qwen4-35b-a3b) instead of their IQ4_NL copy. Keep mmap on. Needs llama.cpp b13326+.",
+  "type": "chat",
+  "embedding_dims": null,
+  "n_batch": 2048,
+  "extra_args": [
+    "-fa",
+    "on",
+    "--parallel",
+    "1",
+    "--cache-type-k",
+    "q4_0",
+    "--cache-type-v",
+    "q4_0",
+    "--jinja",
+    "--temp",
+    "1.0",
+    "--top-p",
+    "0.95",
+    "--top-k",
+    "20",
+    "--min-p",
+    "0.0"
+  ]
+}
