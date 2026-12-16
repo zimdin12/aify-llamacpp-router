@@ -34,25 +34,13 @@ class ModelEntry:
     def is_embedding(self) -> bool:
         return self.model_type == "embedding"
 
-    @property
-    def alias_of(self) -> Optional[str]:
-        """The model whose container this name serves, or None for a real model."""
-        return self.catalog.get("alias_of")
-
-    @property
-    def request_defaults(self) -> dict:
-        return self.catalog.get("request_defaults", {})
-
     def to_dict(self) -> dict:
-        d = {
+        return {
             "name": self.name,
             "type": self.model_type,
             "container": self.container_name,
             "description": self.catalog.get("description", ""),
         }
-        if self.alias_of:
-            d["alias_of"] = self.alias_of
-        return d
 
 
 class ModelRegistry:
@@ -210,32 +198,17 @@ class ModelRegistry:
             except Exception as e:
                 logger.error(f"Could not reload catalog for '{name}': {e}")
 
-    def _read_catalog(self, name: str) -> dict:
+    def _register_model(self, name: str):
+        """Register a model from catalog config."""
         catalog_path = self.catalog_dir / f"{name}.json"
         if not catalog_path.exists():
             available = [p.stem for p in self.catalog_dir.glob("*.json")]
             raise FileNotFoundError(
                 f"No catalog config for '{name}'. Available: {available}"
             )
+
         with open(catalog_path) as f:
-            return json.load(f)
-
-    def _register_model(self, name: str):
-        """Register a model from catalog config.
-
-        An entry with `alias_of` is a second name for another model's container: it
-        inherits that model's catalog (so /v1/models reports the real context window),
-        adds its own `request_defaults`, and never gets a container of its own.
-        """
-        catalog = self._read_catalog(name)
-        target = catalog.get("alias_of")
-        if target:
-            target_catalog = self._read_catalog(target)
-            if target_catalog.get("alias_of"):
-                raise ValueError(f"'{name}' aliases '{target}', which is itself an alias")
-            merged = {**target_catalog, **catalog}
-            self.models[name] = ModelEntry(name, merged, f"llm-{target}")
-            return
+            catalog = json.load(f)
 
         container_name = f"llm-{name}"
         self.models[name] = ModelEntry(name, catalog, container_name)
@@ -254,8 +227,6 @@ class ModelRegistry:
         definitions = {}
 
         for name, entry in self.models.items():
-            if entry.alias_of:
-                continue  # served by its target's container
             container_name = entry.container_name
             catalog = entry.catalog
 
@@ -313,13 +284,6 @@ class ModelRegistry:
                 auto_start=catalog.get("auto_start", False),
                 group="inference",
             )
-
-        # An alias whose target is not served would route to a container nobody
-        # starts. Refuse it by name rather than let requests to it hang or 404 later.
-        for name, entry in list(self.models.items()):
-            if entry.alias_of and entry.container_name not in definitions:
-                logger.error(f"Alias '{name}' targets '{entry.alias_of}', which is not in MODELS; not serving it")
-                del self.models[name]
 
         return definitions
 
