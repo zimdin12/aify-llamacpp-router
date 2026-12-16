@@ -55,6 +55,8 @@ tokenizer, and `/ready` says why. It is slower, never wrong.
 | `context_length` | Becomes `--ctx-size`, which is the **total KV budget shared across slots**, not per request. With `--parallel 2`, 262144 gives 131072 per slot. |
 | `pretokenize: false` | Opt a model out. Only needed to override a model that verifies but you want on the normal path. |
 | `mmproj_filename` | Vision projector; requires the matching support in the child repo. |
+| `alias_of` | Makes this entry a second name for another model's container: it inherits that catalog, gets no container of its own, and needs its target listed in MODELS too. |
+| `request_defaults` | Fields the proxy fills into chat/completions requests that leave them unset (client values win; nested dicts merge). For clients that cannot send `chat_template_kwargs`, e.g. `qwen4-35b-a3b-nothink`. |
 | `extra_args` | Passed straight to `llama-server`. |
 
 ---
