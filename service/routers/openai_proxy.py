@@ -222,6 +222,7 @@ async def chat_completions(request: Request):
         if msg.get("role") == "developer":
             msg["role"] = "system"
             modified = True
+    modified |= _apply_model_defaults(request, model_name, data)
     if modified:
         body = json.dumps(data).encode()
         logger.debug("Remapped 'developer' role(s) to 'system' in chat request")
@@ -266,6 +267,15 @@ async def chat_completions(request: Request):
     return await _proxy_to_model(proxy_request, model_name, "/v1/chat/completions")
 
 
+def _apply_model_defaults(request: Request, model_name: Optional[str], data: dict) -> bool:
+    """Fill the model's catalog request_defaults into `data`; True if the body changed."""
+    from service.request_defaults import apply_request_defaults
+
+    registry = getattr(request.app.state, "model_registry", None)
+    entry = registry.get_model(model_name) if registry and model_name else None
+    return bool(entry and apply_request_defaults(data, entry.request_defaults))
+
+
 @router.post("/completions")
 async def completions(request: Request):
     body = await request.body()
@@ -275,6 +285,8 @@ async def completions(request: Request):
         raise HTTPException(400, "Invalid JSON body")
 
     model_name = data.get("model")
+    if _apply_model_defaults(request, model_name, data):
+        body = json.dumps(data).encode()
 
     async def receive():
         return {"type": "http.request", "body": body}

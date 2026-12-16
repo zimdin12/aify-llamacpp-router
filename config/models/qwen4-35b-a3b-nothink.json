@@ -1,0 +1,11 @@
+{
+  "alias_of": "qwen4-35b-a3b",
+  "description": "qwen4-35b-a3b with thinking off by default, for clients that send only model/messages/tools (Opensky desktop assistant). Same container and VRAM as qwen4-35b-a3b; requests get chat_template_kwargs enable_thinking=false and Qwen's non-thinking temperature/top_p unless the client sets them. Presence penalty 1.5 from the model card is left out: untested with tool-call JSON. Measured on the shared instance: a trivial tools request went from 3.7 s with 654 reasoning chars to about 1 s with none, and 3/3 tool calls were correct.",
+  "request_defaults": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "temperature": 0.7,
+    "top_p": 0.8
+  }
+}
