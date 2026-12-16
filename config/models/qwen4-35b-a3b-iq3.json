@@ -31,6 +31,8 @@
     "32768",
     "--reasoning-budget-message",
     "\n\nThinking time is up. Give the final answer now, using what you have.",
+    "--cache-ram",
+    "4096",
     "--temp",
     "1.0",
     "--top-p",

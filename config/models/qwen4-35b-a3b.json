@@ -40,6 +40,8 @@
     "--spec-draft-type-v",
     "q4_0",
     "-bs",
+    "--cache-ram",
+    "4096",
     "--temp",
     "1.0",
     "--top-p",
