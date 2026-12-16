@@ -1,8 +1,8 @@
 {
   "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
-  "filename": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "filename": "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf",
   "split_sources": {
-    "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf": {
+    "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf": {
       "filename": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
     }
   },
@@ -11,7 +11,7 @@
   "context_length": 700000,
   "gpu_layers": -1,
   "chat_format": null,
-  "description": "Qwen4-35B-A3B MoE (3B active), ISTA-DASLab GSQ-RCO IQ3_XXS (3.25 bpw; ISTA reports 100.2% of BF16 over AIME25/GPQA-D/LCB v6/TB 2.1/DeepSWE 1.1). Split 2 is the n-gram table (Q8_0), read lazily from disk -- keep mmap available (--load-mode dio still maps lazy tensors). 700k context so Claude Code can compact at 650k. Measured on the 4090: 21060 MiB, ~145-155 tok/s decode, 5.5k tok/s prefill at 130k, recall 3/3 at 521k, tools/vision/logprobs pass. MTP drafting does not fit at 700k with vision (see docs/MAINTENANCE.md). Needs llama.cpp b13326+.",
+  "description": "Qwen4-35B-A3B MoE (3B active), ISTA-DASLab GSQ-RCO IQ2_S (2.75 bpw; ISTA: 95.3% of BF16, TB 2.1 57.3 / DeepSWE 57.5 vs 62.9 / 63.7 for IQ3_XXS) with MTP drafting (depth 2, q4_0 draft KV) and backend sampling. The 2-bit weights free the ~2 GB MTP needs at 700k with vision. Measured on the 4090: decode 270/178/268 tok/s code/prose/edit (vs ~152 for IQ3 without MTP), 214 tok/s at 128k deep, prefill 4.9k tok/s at 128k. Split 2 is the shared n-gram table (Q8_0, read lazily). For max quality use qwen4-35b-a3b-iq3. See docs/MAINTENANCE.md. Needs llama.cpp b13326+.",
   "type": "chat",
   "embedding_dims": null,
   "n_batch": 2048,
@@ -31,6 +31,15 @@
     "32768",
     "--reasoning-budget-message",
     "\n\nThinking time is up. Give the final answer now, using what you have.",
+    "--spec-type",
+    "draft-mtp",
+    "--spec-draft-n-max",
+    "2",
+    "--spec-draft-type-k",
+    "q4_0",
+    "--spec-draft-type-v",
+    "q4_0",
+    "-bs",
     "--temp",
     "1.0",
     "--top-p",
@@ -41,6 +50,6 @@
     "0.0"
   ],
   "mmproj_repo": "ggml-org/Qwen4-35B-A3B-GGUF",
-  "vram_mib": 21060,
-  "idle_timeout_seconds": 3600
+  "idle_timeout_seconds": 3600,
+  "vram_mib": 21800
 }

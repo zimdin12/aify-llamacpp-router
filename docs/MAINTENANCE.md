@@ -1097,3 +1097,29 @@ Unchanged from the defaults on purpose: thinking-mode sampling from the model ca
 (temp 1.0, top-p 0.95, top-k 20, min-p 0) -- temperature does take effect on this build,
 despite upstream #34230; presence penalty 0, because penalties damage code (see DRY above);
 `--reasoning-budget 32768` with a message, as a runaway stop only.
+
+### Update 2026-12-17: shipped config is now IQ2_S + MTP (E2); IQ3 kept as qwen4-35b-a3b-iq3
+
+Steven chose speed for the junior-model role. All rows below are at 700k with vision (Q8_0
+projector), measured in one session. Code/prose/edit are greedy, thinking off.
+
+| config | code / prose / edit tok/s | prefill @128k | decode @128k deep | VRAM total | vision 5-test |
+|---|---|---|---|---|---|
+| B: IQ3_XXS, no MTP (now `qwen4-35b-a3b-iq3`) | 152 / 153 / 150 | 6,310 | 137 | 22.4 GB | 5/5 |
+| B with the BF16 projector | 158 / 163 / 159 | 6,286 | 141 | 22.6 GB | 5/5 |
+| **E2: IQ2_S + draft-mtp n2 + q4_0 draft KV + `-bs` (now `qwen4-35b-a3b`)** | **270 / 178 / 268** | 4,938 | **214** | 22.8-23.1 GB | 5/5 |
+| E3a: IQ3 + MTP + `--n-cpu-moe 14 --moe-cache-mib 1024 -ub 1024` | 226 / 162 / 217 | 3,611 | 174 | 22.9 GB | 5/5 |
+| E3b: same, `-ub 2048` | 226 / 165 / 220 | 4,846 | 176 | 23.9 GB (too tight) | 4/5 |
+| E4: IQ3 + MTP + `--n-cpu-moe 10 --moe-cache-mib 512` | 219 / 146 / 217 | 2,744 | 171 | 22.9 GB | 5/5 |
+
+- The cost of E2 is quality: ISTA reports IQ2_S at TB 2.1 57.3 / DeepSWE 57.5, against 62.9 / 63.7 for IQ3_XXS.
+  IQ2_S without MTP was never measured, so E2's gain is not split between "smaller weights" and "MTP".
+- E2 also passed SSE tools, logprobs=20, thinking loops (6/6 English, 2/2 Estonian) and recall 3/3 at
+  670k (prefill 3,189 tok/s, 3.5 min cold; decode 123 tok/s at that depth). No CUDA errors, so the
+  depth-2 crash (#33673) did not reproduce.
+- The expert cache (E3/E4) saves VRAM, but only decode benefits: long prompts upload the CPU experts
+  for every ubatch. A bigger `-ub` gets prefill back and spends that VRAM again on compute buffer.
+- The Q8_0 and BF16 projectors scored the same 5/5 (grid count and position, 6-digit numbers drawn
+  down to ~10x14 px). The Q8_0 projector saves 184 MiB.
+- ngram drafting for Claude Code: llama.cpp #33299 measured ngram-mod acceptance dropping from 79% to
+  10.9% when edits arrive JSON-escaped inside tool calls, while draft-mtp held 79-82%.
