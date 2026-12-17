@@ -1123,3 +1123,11 @@ projector), measured in one session. Code/prose/edit are greedy, thinking off.
   down to ~10x14 px). The Q8_0 projector saves 184 MiB.
 - ngram drafting for Claude Code: llama.cpp #33299 measured ngram-mod acceptance dropping from 79% to
   10.9% when edits arrive JSON-escaped inside tool calls, while draft-mtp held 79-82%.
+- Two slots do not fit with E2. `--parallel 2 --kv-unified` loaded with `n_ctx_slot = 700160`, but
+  the card hit 23.5 GB dedicated plus 2.1 GB shared, and decode collapsed to 0.13 tok/s (a 300-token
+  request timed out at 300 s). Back on 1 slot: 153 tok/s prose, 23.4 GB. Untested ways to get 2 slots:
+  E2 without MTP, or a smaller shared pool (which breaks 650k compaction for one agent).
+- Trap for any future 2-slot try: with `--kv-unified`, b13326's default `--cache-idle-slots` saves
+  the idle slot to the RAM prompt cache and *clears it from VRAM* every time another task starts
+  (server-context.cpp `cache_idle_slots`). Two alternating agents would evict each other on every
+  request. Add `--no-cache-idle-slots`; the idle slot is then purged only when the pool is full.
