@@ -231,6 +231,14 @@ Windows still showed 20 GB of RAM available. Read `Win32_OperatingSystem.FreeVir
 before a load, not free RAM, and drop the VM caches afterwards
 (`docker run --rm --privileged alpine sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'`).
 
+Run `scripts/commit_watchdog.ps1` (start line in its header) while a big model is loaded or
+being tested. Below its floor it stops the router, then every `llamacpp-router-llm-*`
+container, and posts "Router down" to pc-manager and llama-manager through
+`scripts/notify_comms.mjs`. Each send's exit code goes to its log
+(`%LOCALAPPDATA%\aify-llamacpp-router\watchdog.log`). As of 2026-12-19 the send gets HTTP 401,
+because no comms credential is stored for a host script; until comms-tech-lead answers, read
+that log after any unexplained stop.
+
 ---
 
 ## Measured: speculative decoding and MoE offload
