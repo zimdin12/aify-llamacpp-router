@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 const [to, subject, body] = process.argv.slice(2);
 if (!to || !subject || !body) {
@@ -14,12 +15,22 @@ if (!to || !subject || !body) {
   process.exit(1);
 }
 
-const client = join(homedir(), ".aify-comms", "mcp", "stdio", "aify-http.mjs");
-const { AIFY_SERVER_URL, makeAifyHttpCall } = await import(pathToFileURL(client).href);
+const bridge = join(homedir(), ".aify-comms", "mcp", "stdio");
+const { AIFY_SERVER_URL, makeAifyHttpCall } = await import(pathToFileURL(join(bridge, "aify-http.mjs")).href);
+// The key lives in aify-env's credential store, named by the service registry
+// (~/.aify/services.json, entry aify-comms); comms-tech-lead's supported path for host scripts.
+// The module is the bridge's internal file, so a reinstall can move it: the failure then shows
+// as a non-zero exit in the watchdog log.
+const { keyForEndpoint } = await import(pathToFileURL(join(bridge, "registry-credential.mjs")).href);
 // The client reads CLAUDE_MCP_SERVER_URL / AIFY_SERVER_URL, which only the MCP server's own env
 // block sets; an agent shell carries AIFY_COMMS_URL instead. 8800 is the host's comms service.
 const url = AIFY_SERVER_URL || process.env.AIFY_COMMS_URL || "http://127.0.0.1:8800";
-const httpCall = makeAifyHttpCall(url);
+const { key } = keyForEndpoint({
+  env: process.env, readFile: (p) => readFileSync(p, "utf8"), join, homeDir: homedir(), endpoint: url,
+  onRefusal: (reason) => console.error(`no comms credential: ${reason}`),
+});
+if (!key) process.exit(1);
+const httpCall = makeAifyHttpCall(url, key);
 
 try {
   const r = await httpCall("POST", "/messages/send", {

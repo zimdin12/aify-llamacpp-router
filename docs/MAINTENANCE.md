@@ -235,9 +235,9 @@ Run `scripts/commit_watchdog.ps1` (start line in its header) while a big model i
 being tested. Below its floor it stops the router, then every `llamacpp-router-llm-*`
 container, and posts "Router down" to pc-manager and llama-manager through
 `scripts/notify_comms.mjs`. Each send's exit code goes to its log
-(`%LOCALAPPDATA%\aify-llamacpp-router\watchdog.log`). As of 2026-12-19 the send gets HTTP 401,
-because no comms credential is stored for a host script; until comms-tech-lead answers, read
-that log after any unexplained stop.
+(`%LOCALAPPDATA%\aify-llamacpp-router\watchdog.log`). The key comes from aify-env's
+credential store through the comms bridge's `registry-credential.mjs`, which a bridge reinstall
+can move; that shows as `notify ... exit=1` in the log. If a stop has no message, read the log.
 
 ---
 
